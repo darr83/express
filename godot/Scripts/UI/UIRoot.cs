@@ -3,6 +3,7 @@ using SupermarketTycoon.Bridge;
 using SupermarketTycoon.Core;
 using SupermarketTycoon.Core.Building;
 using SupermarketTycoon.Core.Common;
+using SupermarketTycoon.Core.Definitions;
 using SupermarketTycoon.Views;
 
 namespace SupermarketTycoon.UI;
@@ -112,6 +113,8 @@ public partial class UIRoot : CanvasLayer
         row.AddChild(_undo);
         row.AddChild(_redo);
         row.AddChild(new VSeparator());
+        row.AddChild(MakeButton("Expand plot", "Add more land to one side of the plot", () => _main.Build.SetTool(new Build.ExpandPlotTool())));
+        row.AddChild(new VSeparator());
 
         _walls = MakeButton("Walls", "Change how walls are shown (Tab)", () => _main.CycleWallMode());
         _grid = MakeButton("Grid", "Show or hide the grid (G)", () => _main.SetGridVisible(!_main.GridVisible));
@@ -154,7 +157,10 @@ public partial class UIRoot : CanvasLayer
         for (int z = 0; z < b.DepthTiles; z++)
             for (int x = 0; x < b.WidthTiles; x++)
                 if (b.HasFloor(new TilePos(x, z))) floor++;
-        _stats.Text = $"Plot {b.WidthTiles} × {b.DepthTiles} m    Floor {floor} m²    Walls {b.Walls.Count} m    Doors {b.Openings.Count}    Equipment {b.Objects.Count}";
+        int windows = 0;
+        foreach (PlacedOpening o in b.Openings.Values)
+            if (b.DefOf(o).Kind == OpeningKind.Window) windows++;
+        _stats.Text = $"Plot {b.WidthTiles} × {b.DepthTiles} m    Floor {floor} m²    Walls {b.Walls.Count} m    Doors {b.Openings.Count - windows}    Windows {windows}    Equipment {b.Objects.Count}";
     }
 
     // ---- hint bar ----

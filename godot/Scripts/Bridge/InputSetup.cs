@@ -20,6 +20,8 @@ public static class InputSetup
     public const string DeleteObject = "build_delete";
     public const string Cancel = "build_cancel";
     public const string Duplicate = "build_duplicate";
+    public const string Copy = "build_copy";
+    public const string Paste = "build_paste";
     public const string Undo = "build_undo";
     public const string Redo = "build_redo";
     public const string CycleWalls = "view_cycle_walls";
@@ -39,6 +41,8 @@ public static class InputSetup
         Add(DeleteObject, Key(Godot.Key.Delete), Key(Godot.Key.Backspace));
         Add(Cancel, Key(Godot.Key.Escape));
         Add(Duplicate, Key(Godot.Key.D, ctrl: true));
+        Add(Copy, Key(Godot.Key.C, ctrl: true));
+        Add(Paste, Key(Godot.Key.V, ctrl: true));
         Add(Undo, Key(Godot.Key.Z, ctrl: true));
         Add(Redo, Key(Godot.Key.Y, ctrl: true), Key(Godot.Key.Z, ctrl: true, shift: true));
         Add(CycleWalls, Key(Godot.Key.Tab));

@@ -196,6 +196,35 @@ public sealed class BuildingModel
         return false;
     }
 
+    /// <summary>
+    /// A copy of this building on a larger plot. Everything keeps its place relative to the old plot,
+    /// which sits <paramref name="addLowX"/> and <paramref name="addLowZ"/> metres in from the new plot's
+    /// minimum corner. Ids are preserved.
+    /// </summary>
+    public BuildingModel Expanded(int addLowX, int addHighX, int addLowZ, int addHighZ)
+    {
+        if (addLowX < 0 || addHighX < 0 || addLowZ < 0 || addHighZ < 0)
+            throw new ArgumentOutOfRangeException(nameof(addLowX), "A plot can only grow.");
+
+        const int n = GridConstants.CellsPerTile;
+        var copy = new BuildingModel(Registry, WidthTiles + addLowX + addHighX, DepthTiles + addLowZ + addHighZ);
+        for (int z = 0; z < DepthTiles; z++)
+            for (int x = 0; x < WidthTiles; x++)
+                copy._floor[(z + addLowZ) * copy.WidthTiles + x + addLowX] = _floor[z * WidthTiles + x];
+
+        foreach ((EdgePos e, WallSegment w) in _walls)
+            copy._walls[new EdgePos(e.X + addLowX, e.Z + addLowZ, e.Axis)] = w;
+
+        foreach (PlacedObject o in _objects.Values)
+            copy.AddObject(o with { Position = new CellPos(o.Position.X + addLowX * n, o.Position.Z + addLowZ * n) });
+
+        foreach (PlacedOpening o in _openings.Values)
+            copy.AddOpening(o with { Start = new EdgePos(o.Start.X + addLowX, o.Start.Z + addLowZ, o.Start.Axis) });
+
+        copy._nextId = Math.Max(copy._nextId, _nextId);
+        return copy;
+    }
+
     // ---- mutations (internal: use construction commands) ----
 
     internal int AllocateId() => _nextId++;
@@ -250,6 +279,22 @@ public sealed class BuildingModel
         _objects.Remove(id);
         ObjectRemoved?.Invoke(obj);
     }
+
+    /// <summary>Adds an object without raising an event. Used by group moves, which report once at the end.</summary>
+    internal void AddObjectSilently(PlacedObject obj)
+    {
+        _objects.Add(obj.Id, obj);
+        Stamp(obj, obj.Id, +1);
+    }
+
+    /// <summary>Removes an object without raising an event.</summary>
+    internal void RemoveObjectSilently(int id)
+    {
+        Stamp(_objects[id], 0, -1);
+        _objects.Remove(id);
+    }
+
+    internal void NotifyObjectMoved(PlacedObject before, PlacedObject after) => ObjectMoved?.Invoke(before, after);
 
     internal void MoveObject(int id, CellPos position, Rotation rotation)
     {
@@ -334,6 +379,18 @@ public static class Footprints
         (int w0, int d0) = Size(def, from);
         (int w1, int d1) = Size(def, to);
         return new CellPos(position.X + (w0 - w1) / 2, position.Z + (d0 - d1) / 2);
+    }
+
+    /// <summary>
+    /// Where an object ends up when it is turned a quarter turn (R0 to R90) about a pivot cell corner,
+    /// as part of rotating a group. Returns its new minimum corner and rotation.
+    /// </summary>
+    public static (CellPos Position, Rotation Rotation) RotateAbout(EquipmentDef def, CellPos position, Rotation rotation, CellPos pivot)
+    {
+        (int w, int d) = Size(def, rotation);
+        int x = position.X - pivot.X, z = position.Z - pivot.Z;
+        // A quarter turn maps (x, z) to (z, -x): the rectangle [x, x+w) x [z, z+d) becomes [z, z+d) x [-(x+w), -x).
+        return (new CellPos(pivot.X + z, pivot.Z - (x + w)), rotation.Next());
     }
 
     /// <summary>The walk-through zone on both sides of an opening (not clipped to the plot).</summary>

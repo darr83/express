@@ -1,6 +1,6 @@
 # Supermarket Tycoon: Development Status
 
-Last updated: 20 December 2026 · Current milestone: **1 (Core engine) complete, awaiting play-test on Windows**
+Last updated: 20 December 2026 · Current milestone: **2 (Construction), part 1 complete, part 2 to do**
 
 ## Completed systems
 
@@ -21,13 +21,24 @@ Last updated: 20 December 2026 · Current milestone: **1 (Core engine) complete,
 * Undo and redo for every construction action (200 steps).
 * Wall view modes: cutaway (walls in front of the interior are lowered), all up, all down (Tab).
 * Save and load with 8 slots, store name, overwrite and delete confirmation, unsaved-changes warning. Saves are versioned and written atomically.
-* Blender asset pipeline: generator script producing 14 placeholder models as `.blend` and `.glb`, wrapper scenes, and data-driven equipment definitions.
+* Blender asset pipeline: generator script producing placeholder models (41 by the end of Milestone 2 part 1) as `.blend` and `.glb`, wrapper scenes, and data-driven equipment definitions.
 * Interface: top bar, build menu generated from the content data, hint bar with tool help and validation messages.
-* Tests: 36 unit tests on the simulation library, plus an automated play-through of the running game.
+* Tests: unit tests on the simulation library, plus an automated play-through of the running game.
+
+**Milestone 2: Construction, part 1**
+
+* Windows: 1 m and 2 m, placed into walls like doors. They take the wall's finish above and below the glass and drop with the wall in cutaway view.
+* 25 more pieces of equipment, 35 in all, filling every build category: structures (column), shelving (promotional stand), department equipment (bakery oven, dough mixer, bakery display, preparation table, meat, fish and deli counters, produce display), warehouse (pallet racking, industrial shelving, pallet, roll cage), staff facilities (lockers, break table, office desk), customer facilities (baskets, trolley bay, bench), decorations (plant, litter bin) and external (bollard, trolley shelter, cycle rack). External items can stand on bare ground.
+* Multi-select: drag a box on the ground or Shift-click to select several pieces of equipment.
+* Group move, rotate and delete: drag any selected item to move them all, R turns the group about its middle, Delete removes them. Each is a single undo step and happens completely or not at all.
+* Copy and paste: Ctrl+C copies the selection, Ctrl+V places copies (R rotates the copy first). Ctrl+D duplicates a group directly.
+* Plot expansion: the Expand plot button adds 8 m of land to whichever side you point at, up to 200 × 200 m. The store keeps its layout. Expanding clears the undo history.
+* The top bar counts doors and windows separately.
+* Tests: 42 unit tests on the simulation library; the automated play-through now also covers windows, the new equipment, box select, Shift-click, group move and rotate, copy and paste, group delete and plot expansion with real mouse and keyboard events.
 
 ## In progress
 
-Nothing. Milestone 2 has not been started.
+**Milestone 2 part 2**, not yet started: saved blueprints of rooms and sections, rooms and zones, separate inside and outside wall finishes, picture thumbnails in the build menu.
 
 ## Outstanding bugs
 
@@ -35,14 +46,16 @@ None known.
 
 ## Known limitations
 
-* **Not yet run on Windows.** Everything was built, tested and screenshotted on Linux with a software renderer. It needs a play-test on a real Windows PC and graphics card for feel, performance and anything platform-specific.
+* Automated testing runs on Linux with a software renderer. Each milestone is play-tested on Windows by Darren; Milestone 2 part 1 has not had that play-test yet.
 * All models are generated placeholders: correct size and proportions, flat colours, no textures. Hand-modelled art replaces them file by file.
 * Floors and walls are flat colours rather than textured materials.
-* One finish per wall segment (the same on both faces). Separate inside and outside finishes are planned for Milestone 2.
+* One finish per wall segment (the same on both faces). Separate inside and outside finishes are planned for Milestone 2 part 2.
 * Single-storey only.
-* Selection is one object at a time. Multi-select, copy and paste of sections, and saved room blueprints are Milestone 2.
-* No windows yet (Milestone 2).
-* The plot is a fixed 48 × 32 m. Plot size options arrive with the sandbox settings.
+* Multi-select covers equipment only. Floors, walls, doors and windows are not copied with a group; that arrives with blueprints in Milestone 2 part 2.
+* The clipboard is kept only while the game is running.
+* Every new game starts on a 48 × 32 m plot, which can then be expanded. A choice of starting plot arrives with the sandbox settings.
+* Expanding the plot cannot be undone and clears the undo history. Land costs nothing until money arrives in Milestone 6.
+* The new department, warehouse and facility equipment can be placed but does nothing yet. Each becomes functional in the milestone that needs it.
 * Equipment prices exist in the data but nothing is charged: money arrives in Milestone 6.
 * A partition between two indoor rooms is centred on its grid line, so it takes 6 cm from each room.
 * Saves made before the equipment was resized (20 December) lose their equipment on loading, because the item ids changed.
@@ -55,7 +68,7 @@ None known.
 
 ## Next development milestone
 
-**Milestone 2: Construction.** Windows; the remaining build categories (warehouse, department, staff and customer facilities, decorations, external); multi-select, copy, paste and blueprints; rooms and zones; separate inner and outer wall finishes; plot expansion; picture thumbnails in the build menu.
+**Milestone 2 part 2: Construction.** Saved blueprints of rooms and sections; rooms and zones (sales floor, warehouse, staff areas); separate inner and outer wall finishes; picture thumbnails in the build menu. Then Milestone 3 (products and shelves).
 
 ## How to run
 

@@ -59,6 +59,11 @@ public abstract class BuildTool
     {
     }
 
+    /// <summary>Copies what is selected to the clipboard, if the tool has a selection.</summary>
+    public virtual void Copy()
+    {
+    }
+
     /// <summary>Cancels whatever is in progress. Returns false if there was nothing to cancel.</summary>
     public virtual bool Cancel() => false;
 

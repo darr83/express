@@ -209,7 +209,7 @@ public sealed class PlaceOpeningCommand : IBuildCommand
         _flipped = flipped;
     }
 
-    public string Description => "Place door";
+    public string Description { get; private set; } = "Place door or window";
 
     /// <summary>Id of the opening once the command has executed.</summary>
     public int OpeningId => _id;
@@ -220,6 +220,7 @@ public sealed class PlaceOpeningCommand : IBuildCommand
         PlacementResult r = PlacementValidator.CanPlaceOpening(model, model.Registry.Openings[_defIndex], _start);
         if (!r.Ok) return r;
         if (_id == 0) _id = model.AllocateId();
+        Description = model.Registry.Openings[_defIndex].Kind == OpeningKind.Window ? "Place window" : "Place door";
         model.AddOpening(new PlacedOpening { Id = _id, DefIndex = _defIndex, Start = _start, Flipped = _flipped });
         model.NotifyWallsChanged();
         return PlacementResult.Success;
@@ -241,12 +242,13 @@ public sealed class RemoveOpeningCommand : IBuildCommand
 
     public RemoveOpeningCommand(int openingId) => _id = openingId;
 
-    public string Description => "Remove door";
+    public string Description { get; private set; } = "Remove door or window";
 
     public PlacementResult Execute(BuildingModel model)
     {
         if (!model.Openings.TryGetValue(_id, out PlacedOpening? opening)) return PlacementError.UnknownItem;
         _removed = opening;
+        Description = model.DefOf(opening).Kind == OpeningKind.Window ? "Remove window" : "Remove door";
         model.RemoveOpening(_id);
         model.NotifyWallsChanged();
         return PlacementResult.Success;
@@ -358,6 +360,97 @@ public sealed class MoveObjectCommand : IBuildCommand
         if (!_applied || !model.Objects.ContainsKey(_id)) return;
         model.MoveObject(_id, _oldPosition, _oldRotation);
         _applied = false;
+    }
+}
+
+/// <summary>
+/// Moves and/or rotates several pieces of equipment together. The objects in the group do not get in
+/// each other's way: the whole group is lifted, then put down in its new arrangement. If any object
+/// does not fit, nothing moves.
+/// </summary>
+public sealed class TransformObjectsCommand : IBuildCommand
+{
+    private readonly (int Id, CellPos Position, Rotation Rotation)[] _targets;
+    private (int Id, CellPos Position, Rotation Rotation)[]? _before;
+
+    public TransformObjectsCommand(IEnumerable<(int Id, CellPos Position, Rotation Rotation)> targets) =>
+        _targets = new List<(int, CellPos, Rotation)>(targets).ToArray();
+
+    public string Description => _targets.Length == 1 ? "Move object" : $"Move {_targets.Length} objects";
+
+    public PlacementResult Execute(BuildingModel model) => Apply(model, commit: true);
+
+    /// <summary>
+    /// Checks whether the move would succeed, without changing anything. Used for the live preview
+    /// while a group is being dragged.
+    /// </summary>
+    public PlacementResult Validate(BuildingModel model) => Apply(model, commit: false);
+
+    private PlacementResult Apply(BuildingModel model, bool commit)
+    {
+        if (_targets.Length == 0) return PlacementError.NothingToDo;
+
+        var originals = new PlacedObject[_targets.Length];
+        bool changed = false;
+        for (int i = 0; i < _targets.Length; i++)
+        {
+            if (!model.Objects.TryGetValue(_targets[i].Id, out PlacedObject? obj)) return PlacementError.UnknownItem;
+            for (int j = 0; j < i; j++)
+                if (_targets[j].Id == obj.Id) return PlacementError.UnknownItem;
+            originals[i] = obj;
+            changed |= obj.Position != _targets[i].Position || obj.Rotation != _targets[i].Rotation;
+        }
+
+        if (!changed) return PlacementError.NothingToDo;
+
+        // Lift the whole group, then check each object against what is left and against the ones
+        // already put down.
+        foreach (PlacedObject obj in originals) model.RemoveObjectSilently(obj.Id);
+        PlacementResult failure = PlacementResult.Success;
+        int placed = 0;
+        for (; placed < _targets.Length; placed++)
+        {
+            (_, CellPos position, Rotation rotation) = _targets[placed];
+            failure = PlacementValidator.CanPlaceObject(model, model.DefOf(originals[placed]), position, rotation);
+            if (!failure.Ok) break;
+            model.AddObjectSilently(originals[placed] with { Position = position, Rotation = rotation });
+        }
+
+        if (!failure.Ok || !commit)
+        {
+            for (int i = 0; i < placed; i++) model.RemoveObjectSilently(originals[i].Id);
+            foreach (PlacedObject obj in originals) model.AddObjectSilently(obj);
+            return failure;
+        }
+
+        _before = new (int, CellPos, Rotation)[originals.Length];
+        for (int i = 0; i < originals.Length; i++)
+        {
+            _before[i] = (originals[i].Id, originals[i].Position, originals[i].Rotation);
+            model.NotifyObjectMoved(originals[i], model.Objects[originals[i].Id]);
+        }
+
+        return PlacementResult.Success;
+    }
+
+    public void Undo(BuildingModel model)
+    {
+        if (_before is null) return;
+        var current = new PlacedObject[_before.Length];
+        for (int i = 0; i < _before.Length; i++)
+        {
+            current[i] = model.Objects[_before[i].Id];
+            model.RemoveObjectSilently(_before[i].Id);
+        }
+
+        for (int i = 0; i < _before.Length; i++)
+        {
+            PlacedObject restored = current[i] with { Position = _before[i].Position, Rotation = _before[i].Rotation };
+            model.AddObjectSilently(restored);
+            model.NotifyObjectMoved(current[i], restored);
+        }
+
+        _before = null;
     }
 }
 

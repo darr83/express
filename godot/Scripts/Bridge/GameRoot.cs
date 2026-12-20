@@ -80,6 +80,22 @@ public partial class GameRoot : Node
         }
     }
 
+    /// <summary>
+    /// Enlarges the plot by the given number of metres on each side. The store keeps its layout; the
+    /// construction history starts afresh. Returns an error message, or null on success.
+    /// </summary>
+    public string? ExpandPlot(int addLowX, int addHighX, int addLowZ, int addHighZ)
+    {
+        int width = Sim.Building.WidthTiles + addLowX + addHighX, depth = Sim.Building.DepthTiles + addLowZ + addHighZ;
+        if (width > Simulation.MaxPlotSide || depth > Simulation.MaxPlotSide)
+            return $"The plot cannot be more than {Simulation.MaxPlotSide} m long.";
+
+        Adopt(Sim.WithExpandedPlot(addLowX, addHighX, addLowZ, addHighZ));
+        HasUnsavedChanges = true;
+        SimulationReplaced?.Invoke();
+        return null;
+    }
+
     private void Adopt(Simulation sim)
     {
         Sim = sim;

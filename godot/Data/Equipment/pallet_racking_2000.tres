@@ -1,0 +1,19 @@
+[gd_resource type="Resource" script_class="EquipmentDefinition" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://Scripts/Assets/EquipmentDefinition.cs" id="1_script"]
+[ext_resource type="PackedScene" path="res://Scenes/Fixtures/Warehouse/pallet_racking_2000.tscn" id="2_scene"]
+
+[resource]
+script = ExtResource("1_script")
+Id = "pallet_racking_2000"
+DisplayName = "Pallet racking 2 m"
+Category = 7
+SortOrder = 10
+Scene = ExtResource("2_scene")
+FootprintCells = Vector2i(8, 4)
+HeightM = 2.9
+ClearanceCells = 4
+BackClearanceCells = 0
+RequiresFloor = true
+Temperature = 0
+CostPence = 60000

@@ -26,8 +26,7 @@ public partial class PreviewLayer : Node3D
     private int _rectsUsed;
     private MultiMeshInstance3D _walls = null!;
     private MultiMesh _wallMesh = null!;
-    private Node3D? _ghost;
-    private PackedScene? _ghostScene;
+    private readonly Dictionary<PackedScene, GhostPool> _ghosts = new();
     private PlaneMesh _plane = null!;
 
     public override void _Ready()
@@ -57,7 +56,11 @@ public partial class PreviewLayer : Node3D
         for (int i = 0; i < _rectsUsed; i++) _rects[i].Visible = false;
         _rectsUsed = 0;
         _wallMesh.VisibleInstanceCount = 0;
-        if (_ghost is not null) _ghost.Visible = false;
+        foreach (GhostPool pool in _ghosts.Values)
+        {
+            for (int i = 0; i < pool.Used; i++) pool.Nodes[i].Visible = false;
+            pool.Used = 0;
+        }
     }
 
     /// <summary>A flat translucent rectangle on the ground covering the given cells.</summary>
@@ -92,21 +95,39 @@ public partial class PreviewLayer : Node3D
         _wallMesh.VisibleInstanceCount = segments.Count;
     }
 
-    /// <summary>A tinted copy of a model, used to show where something will be placed.</summary>
+    /// <summary>
+    /// A tinted copy of a model, used to show where something will be placed. Each call between two
+    /// <see cref="Clear"/> calls shows another ghost; the instances are kept and reused.
+    /// </summary>
     public void ShowGhost(PackedScene scene, Transform3D transform, Color tint)
     {
-        if (_ghostScene != scene || _ghost is null)
+        if (!_ghosts.TryGetValue(scene, out GhostPool? pool))
         {
-            _ghost?.QueueFree();
-            _ghost = scene.Instantiate<Node3D>();
-            _ghostScene = scene;
-            DisableCollisionAndShadows(_ghost);
-            AddChild(_ghost);
+            pool = new GhostPool();
+            _ghosts[scene] = pool;
         }
 
-        _ghost.Transform = transform;
-        _ghost.Visible = true;
-        ObjectView.ApplyOverlay(_ghost, OverlayMaterial(tint));
+        if (pool.Used == pool.Nodes.Count)
+        {
+            var created = scene.Instantiate<Node3D>();
+            DisableCollisionAndShadows(created);
+            AddChild(created);
+            pool.Nodes.Add(created);
+        }
+
+        Node3D ghost = pool.Nodes[pool.Used++];
+        ghost.Transform = transform;
+        ghost.Visible = true;
+        ObjectView.ApplyOverlay(ghost, OverlayMaterial(tint));
+    }
+
+    /// <summary>A flat translucent rectangle between two points on the ground, for drag selection.</summary>
+    public void ShowWorldRect(Vector3 a, Vector3 b, Color color, float alpha = 0.3f)
+    {
+        const float cell = GridConstants.CellSize;
+        int x0 = Mathf.FloorToInt(Mathf.Min(a.X, b.X) / cell), x1 = Mathf.CeilToInt(Mathf.Max(a.X, b.X) / cell);
+        int z0 = Mathf.FloorToInt(Mathf.Min(a.Z, b.Z) / cell), z1 = Mathf.CeilToInt(Mathf.Max(a.Z, b.Z) / cell);
+        ShowRect(new CellRect(x0, z0, x1 - x0, z1 - z0), color, alpha, 0.05f);
     }
 
     /// <summary>A translucent tint that can be laid over any model (selection, hover, validity).</summary>
@@ -142,5 +163,11 @@ public partial class PreviewLayer : Node3D
         if (node is GeometryInstance3D geometry) geometry.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
         if (node is CollisionObject3D body) body.ProcessMode = ProcessModeEnum.Disabled;
         foreach (Node child in node.GetChildren()) DisableCollisionAndShadows(child);
+    }
+
+    private sealed class GhostPool
+    {
+        public readonly List<Node3D> Nodes = new();
+        public int Used;
     }
 }

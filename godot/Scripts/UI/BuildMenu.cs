@@ -46,7 +46,7 @@ public partial class BuildMenu : Control
         column.AddChild(new HSeparator());
         AddCategory(column, "floors", "Floors", "Lay or remove flooring");
         AddCategory(column, "walls", "Walls", "Build or remove walls");
-        AddCategory(column, "doors", "Doors", "Add doors to walls");
+        AddCategory(column, "doors", "Doors and windows", "Add doors and windows to walls");
         column.AddChild(new HSeparator());
 
         // One category per kind of equipment that actually has content.
@@ -76,7 +76,7 @@ public partial class BuildMenu : Control
     {
         if (_build.Tool is SelectTool) OpenCategory(null);
         foreach ((Button button, string key) in _categoryButtons)
-            button.ButtonPressed = key == (_openCategory ?? "select");
+            button.ButtonPressed = key == (_openCategory ?? (_build.Tool is SelectTool ? "select" : ""));
     }
 
     private void AddCategory(VBoxContainer column, string key, string text, string tooltip)
@@ -142,7 +142,7 @@ public partial class BuildMenu : Control
                 break;
 
             case "doors":
-                _itemsTitle.Text = "DOORS";
+                _itemsTitle.Text = "DOORS AND WINDOWS";
                 for (int i = 0; i < _assets.Core.Openings.Count; i++)
                 {
                     int index = i;

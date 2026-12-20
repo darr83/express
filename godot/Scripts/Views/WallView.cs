@@ -6,6 +6,7 @@ using SupermarketTycoon.Camera;
 using SupermarketTycoon.Core;
 using SupermarketTycoon.Core.Building;
 using SupermarketTycoon.Core.Common;
+using SupermarketTycoon.Core.Definitions;
 
 namespace SupermarketTycoon.Views;
 
@@ -28,6 +29,9 @@ public partial class WallView : Node3D
 {
     /// <summary>Height of a lowered wall in metres.</summary>
     private const float StubHeight = 0.25f;
+
+    /// <summary>Height of the wall below a window in the window models, in metres.</summary>
+    private const float WindowSillHeight = 0.9f;
 
     private MultiMeshInstance3D _instance = null!;
     private MultiMesh _multiMesh = null!;
@@ -144,13 +148,25 @@ public partial class WallView : Node3D
             node.Transform = CoordinateMapper.OpeningTransform(o.Start, def.SpanTiles, o.Flipped, WallGeometry.LateralOffset(b, o.Start));
             _openingsRoot.AddChild(node);
 
-            // The piece of wall above the door follows the wall: same finish, hidden when the wall is lowered.
+            // The pieces of wall above (and, for a window, below) the opening follow the wall: same finish,
+            // and they drop with it when the wall is lowered.
+            bool lowered = IsLowered(b, o.Start);
+            StandardMaterial3D? finish = b.TryGetWall(o.Start, out WallSegment wall)
+                ? new StandardMaterial3D { AlbedoColor = _assets.WallColor(wall.MaterialIndex), Roughness = 0.9f }
+                : null;
             if (node.FindChild("Lintel", true, false) is MeshInstance3D lintel)
             {
-                lintel.Visible = !IsLowered(b, o.Start);
-                if (b.TryGetWall(o.Start, out WallSegment wall))
-                    lintel.MaterialOverride = new StandardMaterial3D { AlbedoColor = _assets.WallColor(wall.MaterialIndex), Roughness = 0.9f };
+                lintel.Visible = !lowered;
+                if (finish is not null) lintel.MaterialOverride = finish;
             }
+
+            if (node.FindChild("Apron", true, false) is MeshInstance3D apron)
+            {
+                if (finish is not null) apron.MaterialOverride = finish;
+                if (lowered) apron.Scale = new Vector3(1f, StubHeight / WindowSillHeight, 1f);
+            }
+
+            if (def.Kind == OpeningKind.Window && lowered && node.FindChild("Frame", true, false) is Node3D frame) frame.Visible = false;
         }
     }
 

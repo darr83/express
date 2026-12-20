@@ -31,6 +31,12 @@ public partial class BuildController : Node
     /// <summary>False while a dialog is open, so tools ignore the keyboard and mouse.</summary>
     public bool InputEnabled { get; set; } = true;
 
+    /// <summary>True while the current click should add to the selection (Shift or Ctrl held).</summary>
+    public bool AddToSelection { get; private set; }
+
+    /// <summary>The equipment last copied with Ctrl+C. It survives tool changes, new games and loads.</summary>
+    public ObjectGroup? Clipboard { get; set; }
+
     public event Action? ToolChanged;
 
     /// <summary>A message for the hint bar: text and whether it is an error. Empty text clears it.</summary>
@@ -80,6 +86,13 @@ public partial class BuildController : Node
         if (Sim.Construction.Redo()) ShowMessage("Redone");
     }
 
+    /// <summary>Starts placing a copy of whatever was last copied.</summary>
+    public void Paste()
+    {
+        if (Clipboard is null) ShowMessage("Nothing has been copied yet", isError: true);
+        else SetTool(new PasteTool(Clipboard));
+    }
+
     private void OnHistoryChanged()
     {
         // Selections and half-finished drags may refer to things that no longer exist.
@@ -99,6 +112,7 @@ public partial class BuildController : Node
 
             case InputEventMouseButton { ButtonIndex: MouseButton.Left } button:
                 _lastScreen = button.Position;
+                AddToSelection = button.ShiftPressed || button.CtrlPressed;
                 if (button.Pressed) _tool.PrimaryPressed(Camera.GroundPoint(button.Position), button.Position);
                 else _tool.PrimaryReleased(Camera.GroundPoint(button.Position), button.Position);
                 GetViewport().SetInputAsHandled();
@@ -124,6 +138,8 @@ public partial class BuildController : Node
         else if (key.IsAction(InputSetup.RotateObject, true)) _tool.Rotate();
         else if (key.IsAction(InputSetup.DeleteObject, true)) _tool.Delete();
         else if (key.IsAction(InputSetup.Duplicate, true)) _tool.Duplicate();
+        else if (key.IsAction(InputSetup.Copy, true)) _tool.Copy();
+        else if (key.IsAction(InputSetup.Paste, true)) Paste();
         else if (key.IsAction(InputSetup.Cancel, true)) CancelOrSelect();
         else return;
 
