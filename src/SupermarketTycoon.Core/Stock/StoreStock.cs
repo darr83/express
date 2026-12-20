@@ -491,6 +491,46 @@ public sealed class StoreStock
         return moved;
     }
 
+    /// <summary>How many more units a facing can take, or 0 if the product is not on that shelf.</summary>
+    public int Deficit(int objectId, int shelf, int product)
+    {
+        if (!_fixtures.TryGetValue(objectId, out FixtureStock? fixture) || shelf < 0 || shelf >= fixture.Shelves.Length) return 0;
+        ShelfFacing? facing = fixture.Shelves[shelf].Find(f => f.Product == product);
+        return facing is null ? 0 : Math.Max(0, facing.Capacity - facing.Stock.Total);
+    }
+
+    /// <summary>Takes units out of the warehouse to be carried to a shelf, oldest first. The lots keep their dates.</summary>
+    public LotList TakeFromWarehouse(int product, int qty)
+    {
+        var carried = new LotList();
+        if (qty > 0 && _warehouse[product].MoveTo(carried, qty) > 0) WarehouseChanged?.Invoke();
+        return carried;
+    }
+
+    /// <summary>Puts carried stock on a shelf. Anything that no longer fits goes back to the warehouse. Returns the units shelved.</summary>
+    public int PutOnShelf(int objectId, int shelf, int product, LotList carried)
+    {
+        int shelved = 0;
+        if (_fixtures.TryGetValue(objectId, out FixtureStock? fixture) && shelf >= 0 && shelf < fixture.Shelves.Length)
+        {
+            ShelfFacing? facing = fixture.Shelves[shelf].Find(f => f.Product == product);
+            if (facing is not null)
+            {
+                shelved = carried.MoveTo(facing.Stock, Math.Max(0, facing.Capacity - facing.Stock.Total));
+                _shelfUnits[product] += shelved;
+                if (shelved > 0) FixtureChanged?.Invoke(objectId);
+            }
+        }
+
+        if (carried.Total > 0)
+        {
+            carried.MoveTo(_warehouse[product], carried.Total);
+            WarehouseChanged?.Invoke();
+        }
+
+        return shelved;
+    }
+
     /// <summary>Fills every shelf of a fixture from the warehouse. Returns the units moved.</summary>
     public int RestockFixture(int objectId)
     {

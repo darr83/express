@@ -79,6 +79,9 @@ public partial class EquipmentDefinition : Resource
     /// <summary>Game minutes to pay and pack.</summary>
     [Export] public float PaymentMinutes { get; set; }
 
+    /// <summary>Staff can take their break here.</summary>
+    [Export] public bool StaffRest { get; set; }
+
     [ExportGroup("Storage")]
 
     /// <summary>Wholesale cases of back stock this equipment stores.</summary>
@@ -125,5 +128,6 @@ public partial class EquipmentDefinition : Resource
         ItemsPerMinute = ItemsPerMinute,
         PaymentMinutes = PaymentMinutes,
         MerchandisingBonus = MerchandisingBonus,
+        StaffRest = StaffRest,
     };
 }

@@ -47,6 +47,9 @@ public partial class UIRoot : CanvasLayer
     private CustomersWindow _customers = null!;
     private CustomerCard _customerCard = null!;
     private Label _trade = null!;
+    private StaffWindow _staff = null!;
+
+    public StaffWindow Staff => _staff;
 
     public CustomersWindow Customers => _customers;
     public CustomerCard CustomerCard => _customerCard;
@@ -80,6 +83,10 @@ public partial class UIRoot : CanvasLayer
         _customers = new CustomersWindow { Name = "CustomersWindow" };
         _root.AddChild(_customers);
         _customers.Setup();
+
+        _staff = new StaffWindow { Name = "StaffWindow" };
+        _root.AddChild(_staff);
+        _staff.Setup(this);
 
         _customerCard = new CustomerCard { Name = "CustomerCard" };
         _root.AddChild(_customerCard);
@@ -130,6 +137,7 @@ public partial class UIRoot : CanvasLayer
         _products.Bind(sim);
         _fixture.Bind(sim);
         _customers.Bind(sim);
+        _staff.Bind(sim);
         _customerCard.Bind(sim);
         OnHistoryChanged();
         RefreshViewButtons();
@@ -197,10 +205,10 @@ public partial class UIRoot : CanvasLayer
             if (_products.Visible) _products.Visible = false;
             else _products.Open();
         }));
-        hud.AddChild(MakeButton("Restock", "Fill every shelf from the warehouse", () =>
+        hud.AddChild(MakeButton("Staff", "Your team, their shifts and pay, and today's applicants", () =>
         {
-            int moved = _sim.Stock.RestockAll();
-            ShowStatus(moved > 0 ? $"Moved {moved} units from the warehouse to the shelves" : "Nothing to restock", moved == 0);
+            if (_staff.Visible) _staff.Visible = false;
+            else _staff.Open();
         }));
 
         // Second row: file, editing and view controls.
@@ -291,7 +299,7 @@ public partial class UIRoot : CanvasLayer
             _money.AddThemeColorOverride("font_color", inDebt ? new Color("#ff7b6b") : new Color("#c8f0c8"));
         }
         _trade.Text = _sim.Customers.Status == Core.Customers.TradingStatus.Open
-            ? $"Open   {_sim.Customers.Customers.Count} in store   Reputation {_sim.Customers.Reputation:0}"
+            ? $"Open   {_sim.Customers.Customers.Count} in store   Reputation {_sim.Customers.Reputation:0}   Staff {_sim.Staff.OnDuty}"
             : TradingText(_sim.Customers, _sim);
         _today.Text = $"Today +{Core.Economy.Finance.Format(finance.Today.TotalIncome)}  −{Core.Economy.Finance.Format(finance.Today.TotalExpense)}";
         _today.TooltipText = "Money in and money out so far today";
@@ -304,7 +312,7 @@ public partial class UIRoot : CanvasLayer
         return customers.Status switch
         {
             Core.Customers.TradingStatus.Open => "Open",
-            Core.Customers.TradingStatus.NoCheckout => "No customers: build a checkout",
+            Core.Customers.TradingStatus.NoCheckout => customers.Lanes.Count == 0 ? "No customers: build a checkout" : "No customers: no checkout is open (staffed tills need a cashier)",
             Core.Customers.TradingStatus.NoWayIn => "No customers: no way in from the edge of the plot",
             Core.Customers.TradingStatus.NothingOnShelves => "No customers: the shelves are empty",
             _ => customers.Customers.Count > 0 ? "Closed (last customers leaving)" : $"Closed until {CustomersWindow.Clock(sunday ? customers.SundayOpensAt : customers.OpensAt)}",

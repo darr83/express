@@ -109,14 +109,20 @@ public sealed class CheckoutLane
     internal float FrontX, FrontZ, NormalX, NormalZ;
     internal int Approaching;
     internal double ServiceLeft;
+    internal int CashierId;
+    internal double SpeedFactor = 1.0;
+
+    /// <summary>True while the cashier is about to leave: nobody new joins, the queue is seen out.</summary>
+    public bool Closing { get; internal set; }
+
+    /// <summary>The cashier on this till, or 0.</summary>
+    public int Cashier => CashierId;
 
     public IReadOnlyList<Customer> Queue => QueueList;
     public int ServedToday { get; internal set; }
 
-    /// <summary>
-    /// False for a staffed till with nobody on it. Until staff exist every checkout is treated as manned.
-    /// </summary>
-    public bool IsOpen { get; internal set; } = true;
+    /// <summary>False for a staffed till with no cashier standing at it.</summary>
+    public bool IsOpen { get; internal set; }
 }
 
 /// <summary>Today's customer numbers.</summary>
@@ -209,6 +215,22 @@ public sealed class CustomerSystem
 
     public TradingStatus Status { get; private set; } = TradingStatus.Closed;
 
+    /// <summary>How clean the store is, 0 to 100. Footfall wears it down; cleaners bring it back.</summary>
+    public double Cleanliness { get; internal set; } = 100;
+
+    /// <summary>Called by cleaners as they work.</summary>
+    public void Clean(double amount) => Cleanliness = Math.Clamp(Cleanliness + amount, 0, 100);
+
+    /// <summary>Where people come in from and leave to: the edge of the plot nearest a checkout. Null if the store cannot be reached.</summary>
+    public NavCell? StreetCell
+    {
+        get
+        {
+            Sync();
+            return _street;
+        }
+    }
+
     // Opening hours, in minutes after midnight.
     public int OpensAt { get; set; } = 7 * 60;
     public int ClosesAt { get; set; } = 22 * 60;
@@ -260,6 +282,7 @@ public sealed class CustomerSystem
         }
 
         Spawn(minutes);
+        Cleanliness = Math.Max(0, Cleanliness - 0.004 * _customers.Count * minutes);
         for (int i = _customers.Count - 1; i >= 0; i--)
         {
             Customer c = _customers[i];
@@ -285,7 +308,8 @@ public sealed class CustomerSystem
             EquipmentDef def = _building.DefOf(o);
             if (def.Checkout == CheckoutKind.None) continue;
             seen.Add(o.Id);
-            if (!_lanes.TryGetValue(o.Id, out CheckoutLane? lane)) _lanes[o.Id] = lane = new CheckoutLane { ObjectId = o.Id, Def = def };
+            if (!_lanes.TryGetValue(o.Id, out CheckoutLane? lane))
+                _lanes[o.Id] = lane = new CheckoutLane { ObjectId = o.Id, Def = def, IsOpen = def.Checkout != CheckoutKind.Staffed };
             (float fx, float fz, float nx, float nz) = FrontPoint(o, back: false);
             lane.FrontX = fx;
             lane.FrontZ = fz;
@@ -757,7 +781,7 @@ public sealed class CustomerSystem
         var here = NavCell.At(c.X, c.Z);
         foreach (CheckoutLane lane in _lanes.Values)
         {
-            if (!lane.IsOpen) continue;
+            if (!lane.IsOpen || lane.Closing) continue;
             FlowField? field = _nav.FieldTo(lane.Cell);
             if (field is null || !field.Reaches(here)) continue;
             // Each person ahead is worth a fair walk; people judge queues by length.
@@ -790,6 +814,13 @@ public sealed class CustomerSystem
         }
 
         int place = lane.QueueList.IndexOf(c);
+        if (place >= 0 && !lane.IsOpen)
+        {
+            // The till has shut. Find another.
+            lane.QueueList.RemoveAt(place);
+            place = -1;
+        }
+
         if (place < 0)
         {
             c.State = CustomerState.ToCheckout;
@@ -836,7 +867,7 @@ public sealed class CustomerSystem
             float dx = lane.FrontX - c.X, dz = lane.FrontZ - c.Z;
             if (dx * dx + dz * dz > 0.05f) return;
             c.State = CustomerState.Paying;
-            lane.ServiceLeft = c.BasketUnits / Math.Max(0.1, lane.Def.ItemsPerMinute) + lane.Def.PaymentMinutes;
+            lane.ServiceLeft = (c.BasketUnits / Math.Max(0.1, lane.Def.ItemsPerMinute) + lane.Def.PaymentMinutes) / Math.Max(0.3, lane.SpeedFactor);
             return;
         }
 
@@ -898,7 +929,8 @@ public sealed class CustomerSystem
     private void Depart(Customer c)
     {
         ReturnBasket(c);   // only ever non-empty if they were cut off on the way out
-        double satisfaction = Math.Clamp(c.Satisfaction, 0, 100);
+        // A grubby store takes the shine off the visit.
+        double satisfaction = Math.Clamp(c.Satisfaction - (100 - Cleanliness) * 0.12, 0, 100);
         Today.Departed++;
         Today.SatisfactionSum += satisfaction;
         Reputation = Math.Clamp(Reputation + (satisfaction - Reputation) * 0.01, 0, 100);
@@ -932,13 +964,6 @@ public sealed class CustomerSystem
     // Walking
     // ------------------------------------------------------------------------------------------------
 
-    private enum WalkResult
-    {
-        Walking,
-        Arrived,
-        Stuck,
-    }
-
     private void Head(Customer c, NavCell target)
     {
         c.Target = target;
@@ -948,43 +973,13 @@ public sealed class CustomerSystem
 
     private WalkResult Walk(Customer c, double minutes)
     {
-        if (c.FieldVersion != _nav.Version || c.Field is null)
-        {
-            // The store changed under their feet. Work the route out again, and step out of any new obstacle.
-            c.Field = _nav.FieldTo(c.Target);
-            c.FieldVersion = _nav.Version;
-            NavCell? free = _nav.NearestWalkable(NavCell.At(c.X, c.Z), 8);
-            if (free is null || c.Field is null) return WalkResult.Stuck;
-            if (free.Value != NavCell.At(c.X, c.Z)) (c.X, c.Z) = free.Value.Centre;
-        }
-
-        FlowField field = c.Field;
-        double remaining = c.Profile.Speed * minutes;
-        for (int guard = 0; guard < 64 && remaining > 1e-6; guard++)
-        {
-            var here = NavCell.At(c.X, c.Z);
-            if (!field.Reaches(here)) return WalkResult.Stuck;
-            NavCell next = here == c.Target ? here : _nav.NextStep(field, here);
-            if (next == here && here != c.Target) return WalkResult.Stuck;
-            (float gx, float gz) = next.Centre;
-            float dx = gx - c.X, dz = gz - c.Z;
-            float distance = MathF.Sqrt(dx * dx + dz * dz);
-            if (distance < 1e-4f)
-            {
-                if (here == c.Target) return WalkResult.Arrived;
-                continue;
-            }
-
-            c.DirX = dx / distance;
-            c.DirZ = dz / distance;
-            float move = (float)Math.Min(remaining, distance);
-            c.X += c.DirX * move;
-            c.Z += c.DirZ * move;
-            remaining -= move;
-            if (here == c.Target && move >= distance - 1e-4f) return WalkResult.Arrived;
-        }
-
-        return WalkResult.Walking;
+        float x = c.X, z = c.Z, dx = c.DirX, dz = c.DirZ;
+        WalkResult r = NavWalk.Step(_nav, ref x, ref z, ref dx, ref dz, ref c.Field, ref c.FieldVersion, c.Target, c.Profile.Speed * minutes);
+        c.X = x;
+        c.Z = z;
+        c.DirX = dx;
+        c.DirZ = dz;
+        return r;
     }
 
     private void Face(Customer c, int objectId)
