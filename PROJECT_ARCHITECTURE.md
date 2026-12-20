@@ -617,7 +617,7 @@ The Core library cannot see Godot `Resource`s, so at startup the bridge converts
 
 ---
 
-## 12. What exists today (Milestone 1 and Milestone 2 part 1)
+## 12. What exists today (Milestones 1 and 2)
 
 ### Core library (`src/SupermarketTycoon.Core`, no Godot reference)
 
@@ -674,6 +674,14 @@ A window is an `OpeningDefinition` with `Kind = Window` and no clearance. Its mo
 
 `ExpandPlotTool` highlights an 8 m strip beside the side of the plot nearest the pointer; a click calls `GameRoot.ExpandPlot`. `BuildingModel.Expanded` copies floors, walls, openings and objects (ids kept) into a larger model, offset when land is added on a low side. The simulation is replaced, so views re-bind and the undo history starts afresh.
 
+### Zones, rooms, wall faces and blueprints
+
+* `BuildingModel` stores one `ZoneType` byte per tile (`PaintZoneCommand`). `RoomFinder.Find` flood-fills indoor floor between walls (doors and windows count as wall) and names each room after its majority zone. `ZoneView` draws the overlay and keeps a 2D label over each room.
+* `WallSegment(MaterialIndex, OtherFace)` holds the finish of the negative-side face and, if different, the positive-side face. `PaintWallFaceCommand` changes one face. `WallView` draws every wall as two half-thickness slabs.
+* `Blueprint` (Core, `Construction/Blueprint.cs`) captures a tile rectangle by content id, rotates in quarter turns, serialises to JSON and turns into one `CompositeCommand`. `BlueprintService` keeps the files in `user://blueprints`. `BlueprintCaptureTool` and `BlueprintTool` are the two tools.
+* `ThumbnailRenderer` draws each model once in an off-screen `SubViewport` with its own world; `BuildMenu` shows the results.
+* Save format 2 adds `zonePalette`, `zoneTiles` and a fifth integer per wall; `wallStride` tells the loader which layout a file uses.
+
 ### Data files
 
 * `godot/Data/Equipment/*.tres`: one `EquipmentDefinition` per item (id, name, category, scene, footprint in cells, height, front and back access zones, temperature class, cost).
@@ -687,5 +695,5 @@ Gzip-compressed JSON: `formatVersion`, `meta` (name, time, counts) and `building
 
 ### Testing
 
-* `dotnet test src/SupermarketTycoon.Core.Tests`: 42 unit tests on the Core library.
+* `dotnet test src/SupermarketTycoon.Core.Tests`: 48 unit tests on the Core library.
 * `godot --path godot -- --smoke-test [--screenshots=<folder>]`: runs the real game, drives it with mouse and keyboard events and through the tools, saves, reloads, and exits 0 or 1.

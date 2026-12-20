@@ -35,7 +35,20 @@ public sealed record PlacedOpening
 }
 
 /// <summary>A 1 m wall segment on a grid edge.</summary>
-public readonly record struct WallSegment(int MaterialIndex);
+/// <param name="MaterialIndex">Finish of the face on the negative side of the edge (and of both faces by default).</param>
+/// <param name="OtherFace">Finish of the face on the positive side, or -1 for the same as the negative side.</param>
+public readonly record struct WallSegment(int MaterialIndex, int OtherFace = -1)
+{
+    public int NegativeFace => MaterialIndex;
+    public int PositiveFace => OtherFace < 0 ? MaterialIndex : OtherFace;
+
+    /// <summary>The same wall with one face refinished.</summary>
+    public WallSegment WithFace(bool positive, int material)
+    {
+        int negative = positive ? NegativeFace : material, other = positive ? material : PositiveFace;
+        return new WallSegment(negative, other == negative ? -1 : other);
+    }
+}
 
 /// <summary>
 /// The complete physical state of the plot: floors, walls, openings and placed objects.
@@ -45,6 +58,7 @@ public readonly record struct WallSegment(int MaterialIndex);
 public sealed class BuildingModel
 {
     private readonly ushort[] _floor;          // per tile: floor material index + 1, 0 = no floor
+    private readonly byte[] _zone;             // per tile: ZoneType
     private readonly int[] _occupancy;         // per cell: object id, 0 = free
     private readonly ushort[] _clearance;      // per cell: number of object access zones covering it
     private readonly ushort[] _doorZone;       // per cell: number of door walk-through zones covering it
@@ -61,6 +75,7 @@ public sealed class BuildingModel
         WidthTiles = widthTiles;
         DepthTiles = depthTiles;
         _floor = new ushort[widthTiles * depthTiles];
+        _zone = new byte[widthTiles * depthTiles];
         int cells = WidthCells * DepthCells;
         _occupancy = new int[cells];
         _clearance = new ushort[cells];
@@ -92,6 +107,9 @@ public sealed class BuildingModel
     /// <summary>One or more wall segments were added, removed or changed material.</summary>
     public event Action? WallsChanged;
 
+    /// <summary>Zones inside the rectangle changed.</summary>
+    public event Action<TileRect>? ZoneChanged;
+
     public event Action<PlacedOpening>? OpeningAdded;
     public event Action<PlacedOpening>? OpeningRemoved;
     public event Action<PlacedObject>? ObjectAdded;
@@ -114,6 +132,9 @@ public sealed class BuildingModel
     public int GetFloor(TilePos t) => InPlot(t) ? _floor[t.Z * WidthTiles + t.X] - 1 : -1;
 
     public bool HasFloor(TilePos t) => GetFloor(t) >= 0;
+
+    /// <summary>The zone painted on the tile (None off the plot).</summary>
+    public ZoneType GetZone(TilePos t) => InPlot(t) ? (ZoneType)_zone[t.Z * WidthTiles + t.X] : ZoneType.None;
 
     /// <summary>True if the tile has an indoor floor (not bare ground, and not an outdoor surface).</summary>
     public bool HasIndoorFloor(TilePos t)
@@ -210,7 +231,10 @@ public sealed class BuildingModel
         var copy = new BuildingModel(Registry, WidthTiles + addLowX + addHighX, DepthTiles + addLowZ + addHighZ);
         for (int z = 0; z < DepthTiles; z++)
             for (int x = 0; x < WidthTiles; x++)
+            {
                 copy._floor[(z + addLowZ) * copy.WidthTiles + x + addLowX] = _floor[z * WidthTiles + x];
+                copy._zone[(z + addLowZ) * copy.WidthTiles + x + addLowX] = _zone[z * WidthTiles + x];
+            }
 
         foreach ((EdgePos e, WallSegment w) in _walls)
             copy._walls[new EdgePos(e.X + addLowX, e.Z + addLowZ, e.Axis)] = w;
@@ -239,6 +263,10 @@ public sealed class BuildingModel
     internal void SetFloorRaw(TilePos t, int materialIndex) => _floor[t.Z * WidthTiles + t.X] = (ushort)(materialIndex + 1);
 
     internal void NotifyFloorChanged(TileRect rect) => FloorChanged?.Invoke(rect);
+
+    internal void SetZoneRaw(TilePos t, ZoneType zone) => _zone[t.Z * WidthTiles + t.X] = (byte)zone;
+
+    internal void NotifyZoneChanged(TileRect rect) => ZoneChanged?.Invoke(rect);
 
     internal void SetWallRaw(EdgePos e, WallSegment wall) => _walls[e] = wall;
 

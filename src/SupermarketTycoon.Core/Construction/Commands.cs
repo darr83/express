@@ -92,6 +92,101 @@ public sealed class PaintFloorCommand : IBuildCommand
     }
 }
 
+/// <summary>Paints a zone over a rectangle of tiles (None clears it).</summary>
+public sealed class PaintZoneCommand : IBuildCommand
+{
+    private readonly TileRect _requested;
+    private readonly ZoneType _zone;
+    private TileRect _rect;
+    private ZoneType[]? _previous;
+
+    public PaintZoneCommand(TileRect rect, ZoneType zone)
+    {
+        _requested = rect;
+        _zone = zone;
+    }
+
+    public string Description => _zone == ZoneType.None ? "Clear zone" : "Mark zone";
+
+    public PlacementResult Execute(BuildingModel model)
+    {
+        _rect = _requested.Intersection(model.PlotTiles);
+        if (_rect.IsEmpty) return PlacementError.OutsidePlot;
+        var previous = new ZoneType[_rect.W * _rect.D];
+        bool changed = false;
+        for (int z = 0; z < _rect.D; z++)
+        {
+            for (int x = 0; x < _rect.W; x++)
+            {
+                ZoneType old = model.GetZone(new TilePos(_rect.X + x, _rect.Z + z));
+                previous[z * _rect.W + x] = old;
+                changed |= old != _zone;
+            }
+        }
+
+        if (!changed) return PlacementError.NothingToDo;
+        for (int z = 0; z < _rect.D; z++)
+            for (int x = 0; x < _rect.W; x++)
+                model.SetZoneRaw(new TilePos(_rect.X + x, _rect.Z + z), _zone);
+        _previous = previous;
+        model.NotifyZoneChanged(_rect);
+        return PlacementResult.Success;
+    }
+
+    public void Undo(BuildingModel model)
+    {
+        if (_previous is null) return;
+        for (int z = 0; z < _rect.D; z++)
+            for (int x = 0; x < _rect.W; x++)
+                model.SetZoneRaw(new TilePos(_rect.X + x, _rect.Z + z), _previous[z * _rect.W + x]);
+        model.NotifyZoneChanged(_rect);
+    }
+}
+
+/// <summary>Refinishes one face of existing wall segments. Edges without a wall are skipped.</summary>
+public sealed class PaintWallFaceCommand : IBuildCommand
+{
+    private readonly EdgePos[] _edges;
+    private readonly bool _positiveFace;
+    private readonly int _materialIndex;
+    private readonly List<(EdgePos Edge, WallSegment Old)> _changes = new();
+
+    /// <param name="positiveFace">True for the face on the positive side of each edge (towards +Z or +X).</param>
+    public PaintWallFaceCommand(IEnumerable<EdgePos> edges, bool positiveFace, int materialIndex)
+    {
+        _edges = new HashSet<EdgePos>(edges).ToArraySorted();
+        _positiveFace = positiveFace;
+        _materialIndex = materialIndex;
+    }
+
+    public string Description => "Paint wall";
+    public int ChangedSegments => _changes.Count;
+
+    public PlacementResult Execute(BuildingModel model)
+    {
+        if (_materialIndex < 0 || _materialIndex >= model.Registry.WallMaterials.Count) return PlacementError.UnknownItem;
+        _changes.Clear();
+        bool anyWall = false;
+        foreach (EdgePos e in _edges)
+        {
+            if (!model.TryGetWall(e, out WallSegment old)) continue;
+            anyWall = true;
+            if (old.WithFace(_positiveFace, _materialIndex) != old) _changes.Add((e, old));
+        }
+
+        if (_changes.Count == 0) return anyWall ? PlacementError.NothingToDo : PlacementError.NeedsWall;
+        foreach ((EdgePos e, WallSegment old) in _changes) model.SetWallRaw(e, old.WithFace(_positiveFace, _materialIndex));
+        model.NotifyWallsChanged();
+        return PlacementResult.Success;
+    }
+
+    public void Undo(BuildingModel model)
+    {
+        foreach ((EdgePos e, WallSegment old) in _changes) model.SetWallRaw(e, old);
+        if (_changes.Count > 0) model.NotifyWallsChanged();
+    }
+}
+
 /// <summary>Builds wall segments on a set of edges. Edges that cannot take a wall are skipped.</summary>
 public sealed class BuildWallsCommand : IBuildCommand
 {

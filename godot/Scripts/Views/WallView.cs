@@ -123,6 +123,13 @@ public partial class WallView : Node3D
         return b.HasIndoorFloor(sign > 0 ? e.PositiveTile : e.NegativeTile);
     }
 
+    /// <summary>True if the camera looks at the face on the positive side of the wall on this edge.</summary>
+    public bool CameraSeesPositiveFace(EdgePos e)
+    {
+        (int sx, int sz) = _camera.ViewSigns;
+        return (e.Axis == EdgeAxis.X ? sz : sx) <= 0;
+    }
+
     private void Rebuild(BuildingModel b)
     {
         // Wall segments, leaving out the ones replaced by a door or window.
@@ -130,13 +137,20 @@ public partial class WallView : Node3D
         foreach ((EdgePos e, WallSegment w) in b.Walls)
             if (b.GetOpeningAt(e) is null) segments.Add((e, w));
 
-        _multiMesh.InstanceCount = segments.Count;
+        // Each wall is drawn as two half-thickness slabs so that its two faces can have different finishes.
+        _multiMesh.InstanceCount = segments.Count * 2;
+        const float quarter = GridConstants.WallThickness * 0.25f;
+        var negativeHalf = new Transform3D(Basis.Identity.Scaled(new Vector3(1f, 1f, 0.5f)), new Vector3(0f, 0f, -quarter));
+        var positiveHalf = new Transform3D(Basis.Identity.Scaled(new Vector3(1f, 1f, 0.5f)), new Vector3(0f, 0f, quarter));
         for (int i = 0; i < segments.Count; i++)
         {
             (EdgePos e, WallSegment w) = segments[i];
             float scale = IsLowered(b, e) ? StubHeight / GridConstants.WallHeight : 1f;
-            _multiMesh.SetInstanceTransform(i, WallGeometry.Transform(b, e, scale));
-            _multiMesh.SetInstanceColor(i, _assets.WallColor(w.MaterialIndex).SrgbToLinear());
+            Transform3D whole = WallGeometry.Transform(b, e, scale);
+            _multiMesh.SetInstanceTransform(i * 2, whole * negativeHalf);
+            _multiMesh.SetInstanceColor(i * 2, _assets.WallColor(w.NegativeFace).SrgbToLinear());
+            _multiMesh.SetInstanceTransform(i * 2 + 1, whole * positiveHalf);
+            _multiMesh.SetInstanceColor(i * 2 + 1, _assets.WallColor(w.PositiveFace).SrgbToLinear());
         }
 
         // Doors and windows. There are few of them, so they are simply rebuilt.
@@ -152,7 +166,7 @@ public partial class WallView : Node3D
             // and they drop with it when the wall is lowered.
             bool lowered = IsLowered(b, o.Start);
             StandardMaterial3D? finish = b.TryGetWall(o.Start, out WallSegment wall)
-                ? new StandardMaterial3D { AlbedoColor = _assets.WallColor(wall.MaterialIndex), Roughness = 0.9f }
+                ? new StandardMaterial3D { AlbedoColor = _assets.WallColor(CameraSeesPositiveFace(o.Start) ? wall.PositiveFace : wall.NegativeFace), Roughness = 0.9f }
                 : null;
             if (node.FindChild("Lintel", true, false) is MeshInstance3D lintel)
             {

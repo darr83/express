@@ -37,7 +37,7 @@ public sealed record LoadResult(Simulation Simulation, SaveMeta Meta, IReadOnlyL
 public static class SaveSystem
 {
     /// <summary>Version of the save layout. Increase when the layout changes and add a migration.</summary>
-    public const int CurrentFormatVersion = 1;
+    public const int CurrentFormatVersion = 2;
 
     private static readonly byte[] GzipMagic = { 0x1f, 0x8b };
 
@@ -68,8 +68,16 @@ public static class SaveSystem
 
         public List<string> WallPalette { get; set; } = new();
 
-        /// <summary>Flat groups of four integers: x, z, axis, palette index.</summary>
+        /// <summary>Flat groups of integers: x, z, axis, palette index of the negative face and, from version 2, of the positive face.</summary>
         public List<int> Walls { get; set; } = new();
+
+        /// <summary>Integers per wall in <see cref="Walls"/>: 4 in version 1 (stored as 0), 5 from version 2.</summary>
+        public int WallStride { get; set; }
+
+        /// <summary>Zone ids used, and base64 of one byte per tile: 0 = no zone, otherwise palette index + 1. Empty before version 2.</summary>
+        public List<string> ZonePalette { get; set; } = new();
+
+        public string ZoneTiles { get; set; } = "";
 
         public List<OpeningDto> Openings { get; set; } = new();
         public List<ObjectDto> Objects { get; set; } = new();
@@ -132,20 +140,49 @@ public static class SaveSystem
 
         bd.FloorTiles = Convert.ToBase64String(tiles);
 
-        var wallPaletteIndex = new Dictionary<int, int>();
-        foreach ((EdgePos e, WallSegment w) in b.Walls)
+        // Zones: same scheme as floors.
+        var zonePaletteIndex = new Dictionary<ZoneType, int>();
+        var zones = new byte[b.WidthTiles * b.DepthTiles];
+        for (int z = 0; z < b.DepthTiles; z++)
         {
-            if (!wallPaletteIndex.TryGetValue(w.MaterialIndex, out int p))
+            for (int x = 0; x < b.WidthTiles; x++)
+            {
+                ZoneType zone = b.GetZone(new TilePos(x, z));
+                if (zone == ZoneType.None) continue;
+                if (!zonePaletteIndex.TryGetValue(zone, out int p))
+                {
+                    p = bd.ZonePalette.Count;
+                    zonePaletteIndex[zone] = p;
+                    bd.ZonePalette.Add(ZoneInfo.Id(zone));
+                }
+
+                zones[z * b.WidthTiles + x] = (byte)(p + 1);
+            }
+        }
+
+        if (bd.ZonePalette.Count > 0) bd.ZoneTiles = Convert.ToBase64String(zones);
+
+        var wallPaletteIndex = new Dictionary<int, int>();
+        int WallPalette(int material)
+        {
+            if (!wallPaletteIndex.TryGetValue(material, out int p))
             {
                 p = bd.WallPalette.Count;
-                wallPaletteIndex[w.MaterialIndex] = p;
-                bd.WallPalette.Add(reg.WallMaterials[w.MaterialIndex].Id);
+                wallPaletteIndex[material] = p;
+                bd.WallPalette.Add(reg.WallMaterials[material].Id);
             }
 
+            return p;
+        }
+
+        bd.WallStride = 5;
+        foreach ((EdgePos e, WallSegment w) in b.Walls)
+        {
             bd.Walls.Add(e.X);
             bd.Walls.Add(e.Z);
             bd.Walls.Add((int)e.Axis);
-            bd.Walls.Add(p);
+            bd.Walls.Add(WallPalette(w.NegativeFace));
+            bd.Walls.Add(WallPalette(w.PositiveFace));
         }
 
         foreach (PlacedOpening o in b.Openings.Values)
@@ -228,12 +265,39 @@ public static class SaveSystem
         }
 
         // Walls
-        if (bd.Walls.Count % 4 != 0) throw new SaveFormatException("The save has incomplete wall data.");
-        int[] wallMap = MapPalette(bd.WallPalette, registry.WallMaterials, "wall material", warnings);
-        for (int i = 0; i < bd.Walls.Count; i += 4)
+        // Zones (absent in version 1 saves)
+        if (bd.ZoneTiles.Length > 0)
         {
-            int axis = bd.Walls[i + 2], p = bd.Walls[i + 3];
-            if (axis is < 0 or > 1 || p < 0 || p >= wallMap.Length) throw new SaveFormatException("The save has invalid wall data.");
+            byte[] zones;
+            try
+            {
+                zones = Convert.FromBase64String(bd.ZoneTiles);
+            }
+            catch (FormatException e)
+            {
+                throw new SaveFormatException("The save has unreadable zone data.", e);
+            }
+
+            if (zones.Length != bd.Width * bd.Depth) throw new SaveFormatException("The save has zone data of the wrong size.");
+            for (int z = 0; z < bd.Depth; z++)
+            {
+                for (int x = 0; x < bd.Width; x++)
+                {
+                    int p = zones[z * bd.Width + x] - 1;
+                    if (p < 0) continue;
+                    if (p >= bd.ZonePalette.Count) throw new SaveFormatException("The save has zone data that refers to a missing zone.");
+                    model.SetZoneRaw(new TilePos(x, z), ZoneInfo.FromId(bd.ZonePalette[p]));
+                }
+            }
+        }
+
+        int stride = bd.WallStride == 0 ? 4 : bd.WallStride;
+        if (stride is not (4 or 5) || bd.Walls.Count % stride != 0) throw new SaveFormatException("The save has incomplete wall data.");
+        int[] wallMap = MapPalette(bd.WallPalette, registry.WallMaterials, "wall material", warnings);
+        for (int i = 0; i < bd.Walls.Count; i += stride)
+        {
+            int axis = bd.Walls[i + 2], p = bd.Walls[i + 3], q = stride == 5 ? bd.Walls[i + 4] : bd.Walls[i + 3];
+            if (axis is < 0 or > 1 || p < 0 || p >= wallMap.Length || q < 0 || q >= wallMap.Length) throw new SaveFormatException("The save has invalid wall data.");
             var edge = new EdgePos(bd.Walls[i], bd.Walls[i + 1], (EdgeAxis)axis);
             if (!model.InPlot(edge))
             {
@@ -242,9 +306,9 @@ public static class SaveSystem
             }
 
             // A wall whose material no longer exists keeps standing, using the first available material.
-            int material = wallMap[p] >= 0 ? wallMap[p] : 0;
+            int material = wallMap[p] >= 0 ? wallMap[p] : 0, other = wallMap[q] >= 0 ? wallMap[q] : 0;
             if (registry.WallMaterials.Count == 0) continue;
-            model.SetWallRaw(edge, new WallSegment(material));
+            model.SetWallRaw(edge, new WallSegment(material, other == material ? -1 : other));
         }
 
         // Objects (before openings so door zones can be checked against them)

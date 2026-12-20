@@ -24,6 +24,7 @@ public partial class BuildController : Node
     public PreviewLayer Preview { get; private set; } = null!;
     public ObjectView Objects { get; private set; } = null!;
     public WallView Walls { get; private set; } = null!;
+    public ZoneView Zones { get; private set; } = null!;
 
     /// <summary>The tool that is currently active.</summary>
     public BuildTool Tool => _tool;
@@ -42,13 +43,14 @@ public partial class BuildController : Node
     /// <summary>A message for the hint bar: text and whether it is an error. Empty text clears it.</summary>
     public event Action<string, bool>? MessageChanged;
 
-    public void Setup(AssetRegistry assets, IsometricCameraRig camera, PreviewLayer preview, ObjectView objects, WallView walls)
+    public void Setup(AssetRegistry assets, IsometricCameraRig camera, PreviewLayer preview, ObjectView objects, WallView walls, ZoneView zones)
     {
         Assets = assets;
         Camera = camera;
         Preview = preview;
         Objects = objects;
         Walls = walls;
+        Zones = zones;
         Preview.SetWallMesh(assets.WallMesh);
     }
 
@@ -71,6 +73,9 @@ public partial class BuildController : Node
         ToolChanged?.Invoke();
         _tool.PointerMoved(Camera.GroundPoint(_lastScreen), _lastScreen);
     }
+
+    /// <summary>Tells the interface that the active tool's title or hint changed.</summary>
+    public void RefreshToolText() => ToolChanged?.Invoke();
 
     public void ShowMessage(string text, bool isError = false) => MessageChanged?.Invoke(text, isError);
 

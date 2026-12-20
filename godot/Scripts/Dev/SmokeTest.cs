@@ -61,6 +61,8 @@ public partial class SmokeTest : Node
         BuildController build = _main.Build;
         var reg = game.Assets.Core;
 
+        for (int i = 0; i < 900 && !_main.Thumbnails.Idle; i++) await Frames(1);
+        Check(_main.Thumbnails.Idle && _main.Thumbnails.Get(game.Assets.Equipment(0).Scene) is not null, "build menu pictures were rendered");
         await RealInputChecks();
         BuildingModel b = game.Sim.Building;
 
@@ -171,6 +173,9 @@ public partial class SmokeTest : Node
         Check(b.Objects.ContainsKey(kiosk.Id), "undo restored the deleted counter till");
         build.SetTool(new SelectTool());
 
+        await ZoneAndBlueprintChecks();
+        b = game.Sim.Building;
+
         // --- views ---
         await Frames(4);
         if (_screenshotDir is not null) await Screenshot("1_cutaway");
@@ -278,6 +283,84 @@ public partial class SmokeTest : Node
         // Start the scripted build from a clean plot.
         game.NewGame(new GameSettings());
         await Frames(2);
+    }
+
+    /// <summary>Zones and rooms, painting one side of a wall, and saving and placing a blueprint.</summary>
+    private async Task ZoneAndBlueprintChecks()
+    {
+        GameRoot game = GameRoot.Instance;
+        BuildingModel b = game.Sim.Building;
+        var reg = game.Assets.Core;
+
+        Drag(new ZoneTool(ZoneType.SalesFloor), new Vector3(8.5f, 0, 6.5f), new Vector3(27.5f, 0, 19.5f));
+        Drag(new ZoneTool(ZoneType.Warehouse), new Vector3(28.5f, 0, 6.5f), new Vector3(35.5f, 0, 19.5f));
+        Drag(new ZoneTool(ZoneType.CarPark), new Vector3(8.5f, 0, 20.5f), new Vector3(35.5f, 0, 23.5f));
+        Check(b.GetZone(new TilePos(10, 10)) == ZoneType.SalesFloor && b.GetZone(new TilePos(30, 10)) == ZoneType.Warehouse, "zones were painted");
+        _main.Build.SetTool(new SelectTool());
+        await Frames(3);
+        var rooms = _main.Zones.Rooms;
+        bool sales = false, warehouse = false;
+        foreach (Room room in rooms)
+        {
+            sales |= room.Name == "Sales floor" && room.AreaM2 == 20 * 14;
+            warehouse |= room.Name == "Warehouse" && room.AreaM2 == 8 * 14;
+        }
+
+        Check(rooms.Count == 2 && sales && warehouse, $"two rooms were found and named ({rooms.Count})");
+
+        // Paint the inside of the back wall of the shop white; the outside stays brick.
+        int brick = reg.WallMaterials.IndexOf("brick_red"), white = reg.WallMaterials.IndexOf("plaster_white");
+        Drag(new WallPaintTool(white), new Vector3(8f, 0, 6f), new Vector3(28f, 0, 6f));
+        Drag(new WallPaintTool(white), new Vector3(8f, 0, 6f), new Vector3(8f, 0, 20f));
+        Check(b.TryGetWall(new EdgePos(12, 6, EdgeAxis.X), out WallSegment back) && back.PositiveFace == white && back.NegativeFace == brick,
+            "the wall paint tool refinished only the inside face");
+
+        // Save the stock room as a blueprint through the menu and the name prompt, then build a copy.
+        const string name = "Smoke test stock room";
+        Persistence.BlueprintService.Delete(name);
+        try
+        {
+            await ClickButton("Blueprints");
+            await ClickButton("Save an area as a blueprint");
+            Check(_main.Build.Tool is BlueprintCaptureTool, "the blueprint capture tool was selected");
+            BuildTool capture = _main.Build.Tool;
+            capture.PointerMoved(new Vector3(28.5f, 0, 5.5f), Vector2.Zero);
+            capture.PrimaryPressed(new Vector3(28.5f, 0, 5.5f), Vector2.Zero);
+            capture.PointerMoved(new Vector3(36.5f, 0, 20.5f), Vector2.Zero);
+            capture.PrimaryReleased(new Vector3(36.5f, 0, 20.5f), Vector2.Zero);
+            await Frames(3);
+            (ConfirmationDialog dialog, LineEdit edit) = _main.UI.Prompt;
+            Check(dialog.Visible && !_main.Build.InputEnabled, "the name prompt opened and blocked the tools");
+            edit.Text = name;
+            dialog.GetOkButton().EmitSignal(BaseButton.SignalName.Pressed);
+            await Frames(3);
+            Check(Persistence.BlueprintService.Exists(name), "the blueprint file was written");
+
+            int walls = b.Walls.Count, objects = b.Objects.Count, openings = b.Openings.Count;
+            await ClickButton(name);
+            Check(_main.Build.Tool is BlueprintTool, "choosing the blueprint selected the blueprint tool");
+            BuildTool place = _main.Build.Tool;
+            place.PointerMoved(new Vector3(42.4f, 0, 14.2f), Vector2.Zero);
+            await Frames(2);
+            if (_screenshotDir is not null) await Screenshot("7_blueprint_preview");
+            place.PrimaryPressed(new Vector3(42.4f, 0, 14.2f), Vector2.Zero);
+            Check(b.Objects.Count == objects + 8, $"the blueprint added the stock room equipment ({b.Objects.Count - objects} items)");
+            Check(b.Openings.Count == openings + 2 && b.Walls.Count > walls + 40, "the blueprint added walls and both doors");
+            Check(b.GetZone(new TilePos(40, 10)) == ZoneType.Warehouse, "the blueprint carried its zone");
+            _main.Build.Undo();
+            Check(b.Objects.Count == objects && b.Walls.Count == walls && b.Openings.Count == openings, "one undo removed the whole blueprint");
+            _main.Build.Redo();
+        }
+        finally
+        {
+            Persistence.BlueprintService.Delete(name);
+        }
+
+        _main.Build.SetTool(new SelectTool());
+        _main.SetZonesVisible(true);
+        await Frames(4);
+        if (_screenshotDir is not null) await Screenshot("7_zones");
+        _main.SetZonesVisible(false);
     }
 
     /// <summary>Box select, Shift-click, group move and rotate, copy and paste, group delete.</summary>

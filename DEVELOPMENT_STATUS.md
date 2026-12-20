@@ -1,6 +1,6 @@
 # Supermarket Tycoon: Development Status
 
-Last updated: 20 December 2026 · Current milestone: **2 (Construction), part 1 complete, part 2 to do**
+Last updated: 20 December 2026 · Current milestone: **2 (Construction) complete; Milestone 3 (Products) next**
 
 ## Completed systems
 
@@ -36,9 +36,19 @@ Last updated: 20 December 2026 · Current milestone: **2 (Construction), part 1 
 * The top bar counts doors and windows separately.
 * Tests: 42 unit tests on the simulation library; the automated play-through now also covers windows, the new equipment, box select, Shift-click, group move and rotate, copy and paste, group delete and plot expansion with real mouse and keyboard events.
 
+**Milestone 2: Construction, part 2**
+
+* Zones: mark areas as sales floor, warehouse, staff area, office, toilets, bakery, fresh counters, car park or loading yard. The Zones button shows them as a coloured overlay.
+* Rooms: the game works out each enclosed room, names it after its zone and shows its floor area.
+* Paint walls: give one side of a wall a different finish from the other (brick outside, white inside). R switches between the side facing you and the far side.
+* Blueprints: drag a box round part of a store, name it, and build it again anywhere, rotated if you like. Floors, zones, walls, wall finishes, doors, windows and equipment are all included; it builds completely or not at all, and is one undo step. Blueprints are files in the user data folder, shared by every save.
+* Build menu pictures: every piece of equipment, door and window has a thumbnail rendered from its model.
+* Save format version 2 (zones and two-sided walls). Version 1 saves still load.
+* Tests: 48 unit tests; the play-through covers all of the above.
+
 ## In progress
 
-**Milestone 2 part 2**, not yet started: saved blueprints of rooms and sections, rooms and zones, separate inside and outside wall finishes, picture thumbnails in the build menu.
+Nothing. Milestone 3 (Products) is next.
 
 ## Outstanding bugs
 
@@ -49,9 +59,11 @@ None known.
 * Automated testing runs on Linux with a software renderer. Each milestone is play-tested on Windows by Darren; Milestone 2 part 1 has not had that play-test yet.
 * All models are generated placeholders: correct size and proportions, flat colours, no textures. Hand-modelled art replaces them file by file.
 * Floors and walls are flat colours rather than textured materials.
-* One finish per wall segment (the same on both faces). Separate inside and outside finishes are planned for Milestone 2 part 2.
 * Single-storey only.
-* Multi-select covers equipment only. Floors, walls, doors and windows are not copied with a group; that arrives with blueprints in Milestone 2 part 2.
+* Multi-select and copy and paste cover equipment only. To copy floors, walls, doors and windows as well, save a blueprint.
+* The blueprint preview shows the outline, walls and equipment but only checks the plot edge and existing equipment; any other clash is reported when you click.
+* Zones are labels for now. They start to matter with customers and staff (who may go where) in Milestones 4 and 5.
+* The wall above a door or below a window takes the finish of the side facing the camera.
 * The clipboard is kept only while the game is running.
 * Every new game starts on a 48 × 32 m plot, which can then be expanded. A choice of starting plot arrives with the sandbox settings.
 * Expanding the plot cannot be undone and clears the undo history. Land costs nothing until money arrives in Milestone 6.
@@ -60,7 +72,6 @@ None known.
 * A partition between two indoor rooms is centred on its grid line, so it takes 6 cm from each room.
 * Saves made before the equipment was resized (20 December) lose their equipment on loading, because the item ids changed.
 * The belted checkout has no rear access zone, so a cashier position can be walled in. This is revisited when staff pathfinding arrives in Milestone 5.
-* The build menu shows names and sizes, not picture thumbnails.
 * Rotation is in 90° steps for everything. Finer rotation for decorations comes with the decorations category.
 * Floor and wall meshes are rebuilt whole when changed. This is instant at current plot sizes and will be chunked for hypermarket-scale plots.
 * No Windows export preset yet: the game is run from the Godot editor. When one is added it must include `*.json` in its resource filter.
@@ -68,7 +79,7 @@ None known.
 
 ## Next development milestone
 
-**Milestone 2 part 2: Construction.** Saved blueprints of rooms and sections; rooms and zones (sales floor, warehouse, staff areas); separate inner and outer wall finishes; picture thumbnails in the build menu. Then Milestone 3 (products and shelves).
+**Milestone 3: Products.** Product catalogue loaded from data, shelf allocation, capacities, pricing, warehouse stock with expiry.
 
 ## How to run
 
