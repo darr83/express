@@ -617,7 +617,7 @@ The Core library cannot see Godot `Resource`s, so at startup the bridge converts
 
 ---
 
-## 12. What exists today (Milestones 1 and 2)
+## 12. What exists today (Milestones 1 to 3)
 
 ### Core library (`src/SupermarketTycoon.Core`, no Godot reference)
 
@@ -631,6 +631,11 @@ The Core library cannot see Godot `Resource`s, so at startup the bridge converts
 | `PlacementValidator`, `PlacementResult`, `PlacementError` | `Building/PlacementValidator.cs` | Every construction rule, with a player-readable reason for each refusal. |
 | `IBuildCommand` and `PaintFloorCommand`, `BuildWallsCommand`, `RemoveWallsCommand`, `PlaceOpeningCommand`, `RemoveOpeningCommand`, `PlaceObjectCommand`, `RemoveObjectCommand`, `MoveObjectCommand`, `TransformObjectsCommand`, `CompositeCommand` | `Construction/Commands.cs` | Reversible changes to the building. `TransformObjectsCommand` moves and rotates a group atomically (lift all, put all down, or change nothing) and has a `Validate` dry run for live previews. |
 | `ConstructionSystem` | `Construction/ConstructionSystem.cs` | Runs commands; undo and redo history (200 steps); wall line and room outline helpers. |
+| `ProductCatalog`, `ProductDef`, `DepartmentDef`, `SubgroupDef` | `Products/ProductCatalog.cs` | The product database, loaded and validated from one JSON file per department. EAN-13 helpers. |
+| `GameClock` | `Time/GameClock.cs` | Day, minute, speed (0, 1, 2, 4, 8), calendar date and season. Raises `DayStarted` at midnight. |
+| `Finance`, `DayLedger`, `LedgerCategory` | `Economy/Finance.cs` | Balance in pence and one ledger per day of income and expense by category. |
+| `StoreStock`, `FixtureStock`, `ShelfFacing`, `StockResult` | `Stock/StoreStock.cs` | The only code that moves stock: shelf plans (facings), capacities from pack and shelf sizes, warehouse storage, ordering, restocking, taking from shelf, expiry, prices. |
+| `LotList`, `StockLot` | `Stock/StockLots.cs` | Quantities with use-by days, first in first out. |
 | `SaveSystem`, `SaveMeta`, `LoadResult` | `Persistence/SaveSystem.cs` | Versioned gzip-JSON saves; content matched by id; missing content dropped with warnings. |
 
 ### Godot project (`godot/Scripts`)
@@ -644,7 +649,8 @@ The Core library cannot see Godot `Resource`s, so at startup the bridge converts
 | `IsometricCameraRig` | `Camera` | Orthographic camera: pan, zoom, 90° rotation, ground picking. |
 | `GroundView`, `FloorView`, `WallView`, `WallGeometry`, `ObjectView` | `Views` | Draw the plot, floors, walls and doors (with cutaway), and equipment. Listen to `BuildingModel` events. |
 | `BuildController`, `BuildTool`, `SelectTool`, `FloorTool`, `WallTool`, `OpeningTool`, `ObjectTool`, `PasteTool`, `ExpandPlotTool`, `ObjectGroup`, `PreviewLayer` | `Build` | Tool state machine, the seven tools, the clipboard, and all placement previews (pooled ghosts, so a whole group can be previewed). |
-| `UIRoot`, `BuildMenu`, `SaveLoadDialog` | `UI` | Top bar, data-driven build menu, hint bar, save/load window. |
+| `ProductView` | `Views` | Draws shelf stock: one MultiMesh per stocked fixture, attached to the fixture's model, one box per stack of units. |
+| `UIRoot`, `BuildMenu`, `SaveLoadDialog`, `ProductsWindow`, `FixturePanel` | `UI` | Top bar with clock, speed and money; data-driven build menu; hint bar; save/load window; products screen; shelf planner. |
 | `SaveSlotService` | `Persistence` | Save slot files in `user://saves`, written atomically. |
 | `SmokeTest` | `Dev` | Automated play-through, run with `-- --smoke-test`. |
 | `Main` | (root) | Builds the scene and binds everything to the simulation. |
@@ -682,7 +688,20 @@ A window is an `OpeningDefinition` with `Kind = Window` and no clearance. Its mo
 * `ThumbnailRenderer` draws each model once in an off-screen `SubViewport` with its own world; `BuildMenu` shows the results.
 * Save format 2 adds `zonePalette`, `zoneTiles` and a fifth integer per wall; `wallStride` tells the loader which layout a file uses.
 
+### Products, shelves and stock (Milestone 3)
+
+* An `EquipmentDef` may carry `Shelves` (height, usable depth, distance from the front of the footprint, clear height), `ShelfWidthM`, `DoubleSided`, `AllowedDepartments` and `StorageCases`. The numbers are measured from the Blender models and live in the equipment `.tres` files.
+* A shelf index is the level, plus the number of levels for the back of a double-sided unit. Each shelf holds a list of `ShelfFacing` (product, facings, capacity, `LotList`). Capacity per facing is rows deep × stack height, from `StoreStock.UnitsPerFacing`.
+* `StoreStock` listens to `BuildingModel.ObjectRemoved` and `ObjectAdded`: removing a fixture returns its stock to the warehouse and parks its plan, so an undo brings the plan back.
+* Warehouse capacity is the sum of `StorageCases` of placed equipment per temperature class; use is the sum of units ÷ case size, so part cases share space.
+* `Simulation.Tick(realSeconds)` is called once per frame from `Main`. It advances the clock in half-minute steps; at midnight `Finance.StartDay` opens a new ledger and `StoreStock.RemoveExpired` throws out dated stock.
+* `Simulation.WithExpandedPlot` carries the clock, finance and stock over to the larger plot (`StoreStock.AdoptState`).
+* `ProductView` only draws; it rebuilds a fixture's boxes when `StoreStock.FixtureChanged` fires for it. Selection overlays skip MultiMesh nodes so packs keep their colours.
+* Save format 3 adds a `game` section: clock, balance, ledger history, changed prices, warehouse lots and each fixture's facings and lots. Files without it load as a new game state on the saved building.
+
 ### Data files
+
+* `godot/Data/Products/<department>.json`: department name, storage class, subgroups and products. Regenerate with `python3 tools/generate_products.py`; hand edits to the JSON are also fine as long as ids stay stable.
 
 * `godot/Data/Equipment/*.tres`: one `EquipmentDefinition` per item (id, name, category, scene, footprint in cells, height, front and back access zones, temperature class, cost).
 * `godot/Data/Openings/*.tres`: one `OpeningDefinition` per door or window (id, name, kind, scene, span in wall segments, clearance, cost).
@@ -695,5 +714,5 @@ Gzip-compressed JSON: `formatVersion`, `meta` (name, time, counts) and `building
 
 ### Testing
 
-* `dotnet test src/SupermarketTycoon.Core.Tests`: 48 unit tests on the Core library.
+* `dotnet test src/SupermarketTycoon.Core.Tests`: 61 unit tests on the Core library.
 * `godot --path godot -- --smoke-test [--screenshots=<folder>]`: runs the real game, drives it with mouse and keyboard events and through the tools, saves, reloads, and exits 0 or 1.

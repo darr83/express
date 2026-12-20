@@ -26,6 +26,11 @@ public static class InputSetup
     public const string Redo = "build_redo";
     public const string CycleWalls = "view_cycle_walls";
     public const string ToggleGrid = "view_toggle_grid";
+    public const string TogglePause = "time_toggle_pause";
+    public const string Speed1 = "time_speed_1";
+    public const string Speed2 = "time_speed_2";
+    public const string Speed3 = "time_speed_3";
+    public const string Speed4 = "time_speed_4";
 
     public static void EnsureActions()
     {
@@ -47,6 +52,11 @@ public static class InputSetup
         Add(Redo, Key(Godot.Key.Y, ctrl: true), Key(Godot.Key.Z, ctrl: true, shift: true));
         Add(CycleWalls, Key(Godot.Key.Tab));
         Add(ToggleGrid, Key(Godot.Key.G));
+        Add(TogglePause, Key(Godot.Key.Space));
+        Add(Speed1, Key(Godot.Key.Key1));
+        Add(Speed2, Key(Godot.Key.Key2));
+        Add(Speed3, Key(Godot.Key.Key3));
+        Add(Speed4, Key(Godot.Key.Key4));
     }
 
     private static InputEventKey Key(Key key, bool ctrl = false, bool shift = false) =>

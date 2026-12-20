@@ -41,6 +41,54 @@ public partial class EquipmentDefinition : Resource
     /// <summary>Purchase price in pence.</summary>
     [Export] public long CostPence { get; set; }
 
+    [ExportGroup("Shelves")]
+
+    /// <summary>Height of each shelf surface above the floor, bottom first. Empty for equipment that holds no products.</summary>
+    [Export] public float[] ShelfHeightsM { get; set; } = System.Array.Empty<float>();
+
+    /// <summary>Usable depth of each shelf. One value applies to every shelf.</summary>
+    [Export] public float[] ShelfDepthsM { get; set; } = System.Array.Empty<float>();
+
+    /// <summary>Distance from the front of the footprint to the front of each shelf. One value applies to every shelf.</summary>
+    [Export] public float[] ShelfFrontOffsetsM { get; set; } = System.Array.Empty<float>();
+
+    /// <summary>Height products on the top shelf may reach.</summary>
+    [Export] public float ShelfTopM { get; set; }
+
+    /// <summary>Room above each shelf when it is not limited by the shelf above (stepped displays). 0 = work it out.</summary>
+    [Export] public float ShelfClearHeightM { get; set; }
+
+    [Export] public float ShelfWidthM { get; set; }
+
+    /// <summary>The same shelves are repeated on the back.</summary>
+    [Export] public bool DoubleSided { get; set; }
+
+    /// <summary>Department ids this equipment is limited to. Empty = anything of the right temperature.</summary>
+    [Export] public string[] AllowedDepartments { get; set; } = System.Array.Empty<string>();
+
+    [ExportGroup("Storage")]
+
+    /// <summary>Wholesale cases of back stock this equipment stores.</summary>
+    [Export] public int StorageCases { get; set; }
+
+    private ShelfLevelDef[] BuildShelves()
+    {
+        var levels = new ShelfLevelDef[ShelfHeightsM.Length];
+        for (int i = 0; i < levels.Length; i++)
+        {
+            float clear = ShelfClearHeightM > 0f
+                ? ShelfClearHeightM
+                : (i + 1 < levels.Length ? ShelfHeightsM[i + 1] - 0.05f : ShelfTopM) - ShelfHeightsM[i];
+            if (clear <= 0f || ShelfDepthsM.Length == 0 || ShelfFrontOffsetsM.Length == 0 || ShelfWidthM <= 0f)
+                throw new System.InvalidOperationException($"Equipment '{Id}' has incomplete shelf data.");
+            levels[i] = new ShelfLevelDef(ShelfHeightsM[i], Pick(ShelfDepthsM, i), Pick(ShelfFrontOffsetsM, i), clear);
+        }
+
+        return levels;
+    }
+
+    private static float Pick(float[] values, int i) => values[System.Math.Min(i, values.Length - 1)];
+
     /// <summary>Converts to the engine-independent form used by the simulation.</summary>
     public EquipmentDef ToCore() => new()
     {
@@ -55,5 +103,10 @@ public partial class EquipmentDefinition : Resource
         RequiresFloor = RequiresFloor,
         Temperature = Temperature,
         CostPence = CostPence,
+        Shelves = BuildShelves(),
+        ShelfWidthM = ShelfWidthM,
+        DoubleSided = DoubleSided,
+        AllowedDepartments = AllowedDepartments,
+        StorageCases = StorageCases,
     };
 }

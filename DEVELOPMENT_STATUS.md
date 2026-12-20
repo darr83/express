@@ -1,6 +1,6 @@
 # Supermarket Tycoon: Development Status
 
-Last updated: 20 December 2026 · Current milestone: **2 (Construction) complete; Milestone 3 (Products) next**
+Last updated: 20 December 2026 · Current milestone: **3 (Products) complete; Milestone 4 (Customers) next**
 
 ## Completed systems
 
@@ -46,9 +46,27 @@ Last updated: 20 December 2026 · Current milestone: **2 (Construction) complete
 * Save format version 2 (zones and two-sided walls). Version 1 saves still load.
 * Tests: 48 unit tests; the play-through covers all of the above.
 
+**Milestone 3: Products**
+
+* Product catalogue: 734 products in the 20 departments of the specification, each with brand, tier, pack type, size, real pack dimensions, case size, wholesale cost, recommended price, shelf life, demand, quality, storage temperature and a barcode. All brands are fictional; the store's own brands are Simply Basics, Maple Lane and Maple Lane Reserve. The data is one JSON file per department, written by `tools/generate_products.py`.
+* Shelves hold real quantities. Each shelf of each unit has a measured width, depth and height, and how many packs fit is worked out from the pack's size: facings across, rows deep, stacked where the pack allows.
+* Shelf planner: select one shelf unit, chiller, freezer or display and a panel lists every shelf with its products, facings and stock. Add a product, widen or narrow it, take it off, or let "Fill empty shelves" plan the unit from a department or subgroup.
+* Temperature rules: chilled food only in chillers, frozen only in freezers, ambient products on shelves or (for drinks and the like) in chillers. The produce and bakery displays only take their own departments. Products too tall or too deep for a shelf are refused with the reason.
+* Warehouse stock: racking, shelving, pallets and roll cages store ambient cases; the new stockroom chiller and stockroom freezer store chilled and frozen cases. Storage is counted in cases and deliveries are refused when it is full.
+* Ordering: buy cases of any product at today's wholesale cost from the Products screen, or "Order stock" for one unit, or "Order to fill all shelves". Stock arrives at once for now.
+* Restocking: "Restock" on a unit or "Restock shelves" in the top bar moves stock from the warehouse to the shelves, oldest first.
+* Shelf life: every delivery carries its use-by day. At midnight anything out of date is thrown away, on shelves and in the warehouse, and its cost is recorded as waste.
+* Prices: every product starts at its recommended price and can be changed on the Products screen, which shows cost, price and margin.
+* Products are drawn on the shelves as packs of the right size and colour, one box per stack, so an emptying shelf looks empty.
+* Clock and calendar: pause, 1×, 2×, 4× and 8× (Space and keys 1 to 4). One game minute is one second at 1×. The game starts paused on Monday 4 January 2027 at 06:00.
+* Money: a bank balance (£75,000 to start) and a daily ledger of income and spending by category. Stock purchases are charged.
+* Removing a shelf unit sends its stock back to the warehouse; undoing the removal restores its shelf plan.
+* Save format version 3 adds the clock, money, ledger history, prices, warehouse stock with dates and every shelf's plan and stock. Older saves still load.
+* Tests: 61 unit tests; the play-through plans 40 units, stocks 493 products, uses the planner and Products screen with real clicks, runs the clock, lets food go out of date, and saves and reloads the lot.
+
 ## In progress
 
-Nothing. Milestone 3 (Products) is next.
+Nothing. Milestone 4 (Customers) is next.
 
 ## Outstanding bugs
 
@@ -56,19 +74,24 @@ None known.
 
 ## Known limitations
 
-* Automated testing runs on Linux with a software renderer. Each milestone is play-tested on Windows by Darren; Milestone 2 part 1 has not had that play-test yet.
+* Automated testing runs on Linux with a software renderer. Each milestone is play-tested on Windows by Darren; Milestones 2 and 3 have not had that play-test yet.
 * All models are generated placeholders: correct size and proportions, flat colours, no textures. Hand-modelled art replaces them file by file.
 * Floors and walls are flat colours rather than textured materials.
 * Single-storey only.
 * Multi-select and copy and paste cover equipment only. To copy floors, walls, doors and windows as well, save a blueprint.
 * The blueprint preview shows the outline, walls and equipment but only checks the plot edge and existing equipment; any other clash is reported when you click.
+* Deliveries are instant and there is one unnamed wholesaler. Suppliers, delivery times, vehicles and changing wholesale prices arrive in Milestone 6.
+* Restocking is instant and done by the player. Shelf stackers take it over in Milestone 5.
+* Nobody buys anything yet: customers arrive in Milestone 4. Until then the only money movement is buying stock.
+* Construction is still free. Building and equipment costs are charged from Milestone 6.
+* Product packs are plain coloured boxes with placeholder colours. Eye-level and end-of-aisle sales effects, promotions and the pricing analysis screen come with customers and the economy.
+* Moving a shelf unit keeps its stock on it. Deleting one returns the stock to the warehouse even if storage is full.
 * Zones are labels for now. They start to matter with customers and staff (who may go where) in Milestones 4 and 5.
 * The wall above a door or below a window takes the finish of the side facing the camera.
 * The clipboard is kept only while the game is running.
 * Every new game starts on a 48 × 32 m plot, which can then be expanded. A choice of starting plot arrives with the sandbox settings.
 * Expanding the plot cannot be undone and clears the undo history. Land costs nothing until money arrives in Milestone 6.
-* The new department, warehouse and facility equipment can be placed but does nothing yet. Each becomes functional in the milestone that needs it.
-* Equipment prices exist in the data but nothing is charged: money arrives in Milestone 6.
+* Bakery ovens, counters, checkouts and the staff and customer facilities can be placed but do nothing yet. Each becomes functional in the milestone that needs it.
 * A partition between two indoor rooms is centred on its grid line, so it takes 6 cm from each room.
 * Saves made before the equipment was resized (20 December) lose their equipment on loading, because the item ids changed.
 * The belted checkout has no rear access zone, so a cashier position can be walled in. This is revisited when staff pathfinding arrives in Milestone 5.
@@ -79,7 +102,7 @@ None known.
 
 ## Next development milestone
 
-**Milestone 3: Products.** Product catalogue loaded from data, shelf allocation, capacities, pricing, warehouse stock with expiry.
+**Milestone 4: Customers.** Customers arrive, walk the store, pick products from the shelves, queue and pay at the checkouts.
 
 ## How to run
 

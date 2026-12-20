@@ -8,6 +8,7 @@ using SupermarketTycoon.Core;
 using SupermarketTycoon.Core.Building;
 using SupermarketTycoon.Core.Common;
 using SupermarketTycoon.Core.Construction;
+using SupermarketTycoon.Core.Definitions;
 using SupermarketTycoon.Core.Persistence;
 using SupermarketTycoon.Views;
 
@@ -176,6 +177,8 @@ public partial class SmokeTest : Node
         await ZoneAndBlueprintChecks();
         b = game.Sim.Building;
 
+        await ProductChecks();
+
         // --- views ---
         await Frames(4);
         if (_screenshotDir is not null) await Screenshot("1_cutaway");
@@ -193,11 +196,22 @@ public partial class SmokeTest : Node
         await Frames(60);
         if (_screenshotDir is not null) await Screenshot("5_close");
 
+        // --- a few days pass: dated food is thrown away ---
+        Simulation live = game.Sim;
+        int shelfBefore = ShelfTotal(live);
+        live.AdvanceMinutes(Core.Time.GameClock.MinutesPerDay * 3);
+        Check(live.Clock.Day == 3 && live.Finance.History.Count == 4, "three days passed and each has its own ledger");
+        Check(ShelfTotal(live) < shelfBefore && live.Stock.WastedUnits > 0, $"{live.Stock.WastedUnits} units went out of date and were thrown away");
+
         // --- a bigger plot, then save and load round trip through the real slot files ---
         Check(game.ExpandPlot(0, 8, 0, 0) is null, "expanded the plot by 8 m");
         b = game.Sim.Building;
         int plotWidth = b.WidthTiles;
         int floors = CountFloors(b), walls = b.Walls.Count, doors = b.Openings.Count, objects = b.Objects.Count;
+        Check(ShelfTotal(game.Sim) > 0 && game.Sim.Finance.Balance < game.Sim.Settings.StartingMoneyPence, "stock and money survived the plot expansion");
+        game.Sim.Stock.SetRetailPrice(0, game.Sim.Stock.RetailPrice(0) + 7);
+        int shelfTotal = ShelfTotal(game.Sim), day = game.Sim.Clock.Day;
+        long balance = game.Sim.Finance.Balance, price0 = game.Sim.Stock.RetailPrice(0);
         string slotPath = Persistence.SaveSlotService.PathOf(Persistence.SaveSlotService.SlotCount);
         byte[]? previous = System.IO.File.Exists(slotPath) ? System.IO.File.ReadAllBytes(slotPath) : null;
         try
@@ -214,6 +228,11 @@ public partial class SmokeTest : Node
                 "loaded store matches what was saved");
             Check(loaded.WidthTiles == plotWidth, $"the enlarged plot was restored ({loaded.WidthTiles} m wide)");
             Check(game.StoreName == "Smoke test store", "store name restored");
+            Check(ShelfTotal(game.Sim) == shelfTotal && shelfTotal > 0, $"the stock on the shelves was restored ({ShelfTotal(game.Sim)} of {shelfTotal} units)");
+            Check(game.Sim.Finance.Balance == balance && game.Sim.Clock.Day == day, "money and the date were restored");
+            Check(game.Sim.Stock.RetailPrice(0) == price0, "a changed price was restored");
+            await Frames(3);
+            Check(DrawnTotal(game.Sim) > 0, "the loaded stock is drawn on the shelves");
             await Frames(4);
             if (_screenshotDir is not null) await Screenshot("6_reloaded");
         }
@@ -222,6 +241,168 @@ public partial class SmokeTest : Node
             if (previous is not null) System.IO.File.WriteAllBytes(slotPath, previous);
             else Persistence.SaveSlotService.Delete(Persistence.SaveSlotService.SlotCount);
         }
+    }
+
+    private static int ShelfTotal(Simulation sim)
+    {
+        int n = 0;
+        for (int i = 0; i < sim.Stock.Catalog.Count; i++) n += sim.Stock.ShelfUnits(i);
+        return n;
+    }
+
+    private int DrawnTotal(Simulation sim)
+    {
+        int n = 0;
+        foreach (int id in sim.Stock.Fixtures.Keys) n += _main.Products.DrawnBoxes(id);
+        return n;
+    }
+
+    /// <summary>Milestone 3: the catalogue, planning shelves, ordering, restocking, prices and the clock.</summary>
+    private async Task ProductChecks()
+    {
+        GameRoot game = GameRoot.Instance;
+        Simulation sim = game.Sim;
+        BuildingModel b = sim.Building;
+        var reg = game.Assets.Core;
+        var catalog = reg.Products;
+        Check(catalog.Departments.Count == 20 && catalog.Count >= 700, $"the catalogue has {catalog.Count} products in {catalog.Departments.Count} departments");
+
+        Place(reg.Equipment.IndexOf("cold_store_2000"), new CellPos(116, 40), Rotation.R0);
+        Place(reg.Equipment.IndexOf("freezer_store_2000"), new CellPos(128, 40), Rotation.R0);
+        Place(reg.Equipment.IndexOf("produce_display_2000"), new CellPos(72, 24), Rotation.R0);
+        Place(reg.Equipment.IndexOf("bakery_display_1000"), new CellPos(84, 24), Rotation.R0);
+        Check(sim.Stock.StorageCapacityCases(TemperatureClass.Chilled) == 40 && sim.Stock.StorageCapacityCases(TemperatureClass.Frozen) == 40, "the stock room chiller and freezer add cold storage");
+
+        // --- plan one gondola through the real interface ---
+        PlacedObject gondola = FindObject(b, "gondola_single_1000");
+        Vector2 at = ScreenOf(ObjectCentre(b, gondola.Id) + new Vector3(0, 0.9f, 0));
+        _main.Build.SetTool(new SelectTool());
+        await MouseMove(at);
+        await Mouse(at, MouseButton.Left, true);
+        await Mouse(at, MouseButton.Left, false);
+        await Frames(2);
+        int planned = _main.UI.Fixture.ObjectId;
+        Check(planned != 0 && b.DefOf(b.Objects[planned]).IsStockable, "selecting a shelf unit opens the shelf planner");
+        if (planned != 0)
+        {
+            Check(catalog.TryGetDepartment("tinned_food", out int tinned) && _main.UI.Fixture.ChooseFill(tinned), "the planner offers tinned food for a gondola");
+            await ClickButton("Fill empty shelves");
+            Check(sim.Stock.FixtureOf(planned) is { IsEmptyPlan: false }, "Fill empty shelves planned the gondola");
+            long before = sim.Finance.Balance;
+            await ClickButton("Order stock");
+            Check(sim.Finance.Balance < before, "Order stock bought cases and took the money");
+            await ClickButton("Restock");
+            await Frames(2);
+            int onShelf = 0;
+            foreach (int p in sim.Stock.ProductsOn(planned)) onShelf += sim.Stock.ShelfUnits(p);
+            Check(onShelf > 0 && _main.Products.DrawnBoxes(planned) > 0, $"Restock put {onShelf} units on the gondola and they are drawn");
+            if (_screenshotDir is not null) await Screenshot("8_shelf_planner");
+
+            int productsBefore = 0, productsAfter = 0;
+            foreach (int _ in sim.Stock.ProductsOn(planned)) productsBefore++;
+            await ClickButton("✕");
+            await Frames(2);
+            foreach (int _ in sim.Stock.ProductsOn(planned)) productsAfter++;
+            Check(productsAfter == productsBefore - 1, "the remove button took a product off a shelf");
+            await ClickButton("Fill empty shelves");
+        }
+
+        // --- a chiller refuses ambient-only rules correctly, a freezer refuses chilled food ---
+        PlacedObject upright = FindObject(b, "freezer_upright_glassdoor_1000");
+        int milk = -1, frozenPeas = -1;
+        foreach (var p in catalog.Products)
+        {
+            if (milk < 0 && p.Storage == TemperatureClass.Chilled) milk = p.Index;
+            if (frozenPeas < 0 && p.Storage == TemperatureClass.Frozen) frozenPeas = p.Index;
+        }
+
+        Check(sim.Stock.CanAllocate(upright.Id, 0, milk, 1).Error == Core.Stock.StockError.WrongTemperature, "a freezer refuses chilled food");
+        Check(sim.Stock.CanAllocate(gondola.Id, 0, frozenPeas, 1).Error == Core.Stock.StockError.WrongTemperature, "an ordinary shelf refuses frozen food");
+
+        // --- plan the rest of the store by department ---
+        var plan = new Dictionary<string, string[]>
+        {
+            ["gondola_single_1000"] = new[] { "tinned_food", "ambient_grocery" },
+            ["gondola_double_1000"] = new[] { "crisps_snacks", "confectionery", "household", "biscuits_bakery", "personal_care", "pet" },
+            ["gondola_end_1000"] = new[] { "soft_drinks", "alcohol", "confectionery" },
+            ["chiller_multideck_1000"] = new[] { "dairy_eggs", "chilled_meals", "fresh_meat", "food_to_go", "fresh_fish" },
+            ["chiller_drinks_glassdoor_1000"] = new[] { "soft_drinks" },
+            ["freezer_upright_glassdoor_1000"] = new[] { "frozen" },
+            ["freezer_chest_island_2000"] = new[] { "frozen" },
+            ["promo_stand_1000"] = new[] { "crisps_snacks" },
+            ["produce_display_2000"] = new[] { "fruit_veg" },
+            ["bakery_display_1000"] = new[] { "biscuits_bakery" },
+        };
+        var used = new Dictionary<string, int>();
+        int fixtures = 0, filled = 0;
+        var ids = new List<int>(b.Objects.Keys);
+        ids.Sort();
+        foreach (int id in ids)
+        {
+            EquipmentDef def = b.DefOf(b.Objects[id]);
+            if (!def.IsStockable || !plan.TryGetValue(def.Id, out string[]? departments)) continue;
+            fixtures++;
+            used.TryGetValue(def.Id, out int n);
+            used[def.Id] = n + 1;
+            if (!catalog.TryGetDepartment(departments[n % departments.Length], out int department)) continue;
+            if (sim.Stock.FixtureOf(id) is { IsEmptyPlan: false } || sim.Stock.AutoFill(id, department) > 0) filled++;
+        }
+
+        Check(fixtures > 30 && filled == fixtures, $"planned {filled} of {fixtures} shelf units, chillers and freezers");
+
+        // --- stock them: order, restock, and again while the small warehouse limits each delivery ---
+        for (int round = 0; round < 40; round++)
+        {
+            (int cases, long _, Core.Stock.StockError _) = sim.Stock.OrderToFill();
+            int moved = sim.Stock.RestockAll();
+            if (cases == 0 && moved == 0) break;
+        }
+
+        int ranged = 0, full = 0;
+        for (int i = 0; i < catalog.Count; i++)
+        {
+            if (!sim.Stock.IsRanged(i)) continue;
+            ranged++;
+            if (sim.Stock.ShelfUnits(i) == sim.Stock.ShelfCapacity(i)) full++;
+        }
+
+        Check(ranged > 150 && full == ranged, $"{full} of {ranged} ranged products are fully stocked");
+        long spent = sim.Settings.StartingMoneyPence - sim.Finance.Balance;
+        Check(spent > 0 && spent == sim.Finance.Today.Expense[(int)Core.Economy.LedgerCategory.StockPurchases],
+            $"the stock cost {Core.Economy.Finance.Format(spent)} and the ledger agrees");
+        await Frames(3);
+        Check(DrawnTotal(sim) > 2000, $"{DrawnTotal(sim)} packs are drawn on the shelves");
+
+        // --- the products screen, with real clicks ---
+        await ClickButton("Products");
+        await Frames(2);
+        Check(_main.UI.Products.Visible, "the Products button opens the products screen");
+        int some = -1;
+        for (int i = 0; i < catalog.Count && some < 0; i++)
+            if (sim.Stock.IsRanged(i) && catalog[i].Storage == TemperatureClass.Ambient) some = i;
+        _main.UI.Products.Show(some);
+        await Frames(2);
+        int warehouseBefore = sim.Stock.WarehouseUnits(some);
+        await ClickButton("1 case");
+        Check(sim.Stock.WarehouseUnits(some) == warehouseBefore + catalog[some].CaseSize, "ordering one case from the products screen added it to the warehouse");
+        await Frames(2);
+        if (_screenshotDir is not null) await Screenshot("8_products_screen");
+        await ClickButton("Close");
+        Check(!_main.UI.Products.Visible, "the products screen closes");
+
+        // --- the clock ---
+        Check(sim.Clock.Speed == 0, "a new game starts paused");
+        double minutes = sim.Clock.TotalMinutes;
+        await ClickButton("8×");
+        await Frames(30);
+        Check(sim.Clock.Speed == 8 && sim.Clock.TotalMinutes > minutes, "the 8× button runs the clock");
+        await ClickButton("Pause");
+        minutes = sim.Clock.TotalMinutes;
+        await Frames(5);
+        Check(sim.Clock.TotalMinutes == minutes, "Pause stops the clock");
+
+        _main.Build.SetTool(new SelectTool());
+        await Frames(3);
     }
 
     /// <summary>

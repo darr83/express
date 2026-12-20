@@ -17,3 +17,4 @@ BackClearanceCells = 0
 RequiresFloor = true
 Temperature = 0
 CostPence = 60000
+StorageCases = 48

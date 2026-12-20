@@ -75,7 +75,7 @@ public partial class IsometricCameraRig : Node3D
         _bounds = new Rect2(0, 0, widthM, depthM);
         _focusTarget = new Vector3(widthM * 0.5f, 0, depthM * 0.5f);
         Position = _focusTarget;
-        _sizeTarget = Mathf.Clamp(Mathf.Max(widthM, depthM) * 0.62f, MinSize, MaxSize);
+        _sizeTarget = Mathf.Clamp(Mathf.Max(widthM, depthM) * 0.68f, MinSize, MaxSize);
         ApplySize(_sizeTarget);
     }
 

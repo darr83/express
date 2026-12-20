@@ -6,6 +6,9 @@ using System.Text.Json;
 using SupermarketTycoon.Core.Building;
 using SupermarketTycoon.Core.Common;
 using SupermarketTycoon.Core.Definitions;
+using SupermarketTycoon.Core.Economy;
+using SupermarketTycoon.Core.Products;
+using SupermarketTycoon.Core.Stock;
 
 namespace SupermarketTycoon.Core.Persistence;
 
@@ -37,7 +40,7 @@ public sealed record LoadResult(Simulation Simulation, SaveMeta Meta, IReadOnlyL
 public static class SaveSystem
 {
     /// <summary>Version of the save layout. Increase when the layout changes and add a migration.</summary>
-    public const int CurrentFormatVersion = 2;
+    public const int CurrentFormatVersion = 3;
 
     private static readonly byte[] GzipMagic = { 0x1f, 0x8b };
 
@@ -54,6 +57,59 @@ public static class SaveSystem
         public int FormatVersion { get; set; }
         public SaveMeta Meta { get; set; } = new();
         public BuildingDto Building { get; set; } = new();
+
+        /// <summary>Clock, money, prices and stock. Absent before version 3.</summary>
+        public GameDto? Game { get; set; }
+    }
+
+    private sealed class GameDto
+    {
+        public int Day { get; set; }
+        public double Minute { get; set; }
+        public long Balance { get; set; }
+        public long StartingMoney { get; set; }
+        public bool UnlimitedMoney { get; set; }
+        public long WastedUnits { get; set; }
+        public List<LedgerDto> Ledger { get; set; } = new();
+
+        /// <summary>Retail prices that differ from the recommended price, by product id.</summary>
+        public Dictionary<string, long> Prices { get; set; } = new();
+
+        public List<LotDto> Warehouse { get; set; } = new();
+        public List<FixtureDto> Fixtures { get; set; } = new();
+    }
+
+    private sealed class LedgerDto
+    {
+        public int Day { get; set; }
+        public long[] Income { get; set; } = Array.Empty<long>();
+        public long[] Expense { get; set; } = Array.Empty<long>();
+        public int Transactions { get; set; }
+        public int Customers { get; set; }
+        public int UnitsSold { get; set; }
+    }
+
+    private sealed class LotDto
+    {
+        public string P { get; set; } = "";
+        public int Q { get; set; }
+        public int E { get; set; }
+    }
+
+    private sealed class FixtureDto
+    {
+        public int Id { get; set; }
+        public List<FacingDto> Facings { get; set; } = new();
+    }
+
+    private sealed class FacingDto
+    {
+        public int Shelf { get; set; }
+        public string P { get; set; } = "";
+        public int F { get; set; }
+
+        /// <summary>Pairs of quantity and expiry day.</summary>
+        public List<int> Lots { get; set; } = new();
     }
 
     private sealed class BuildingDto
@@ -201,6 +257,8 @@ public static class SaveSystem
             });
         }
 
+        dto.Game = SaveGame(sim);
+
         dto.Meta = new SaveMeta
         {
             Name = name,
@@ -220,6 +278,112 @@ public static class SaveSystem
         }
 
         return buffer.ToArray();
+    }
+
+    private static GameDto SaveGame(Simulation sim)
+    {
+        ProductCatalog catalog = sim.Registry.Products;
+        var g = new GameDto
+        {
+            Day = sim.Clock.Day,
+            Minute = sim.Clock.MinuteOfDay,
+            Balance = sim.Finance.Balance,
+            StartingMoney = sim.Settings.StartingMoneyPence,
+            UnlimitedMoney = sim.Finance.UnlimitedMoney,
+            WastedUnits = sim.Stock.WastedUnits,
+        };
+        foreach (DayLedger day in sim.Finance.History)
+        {
+            g.Ledger.Add(new LedgerDto
+            {
+                Day = day.Day, Income = (long[])day.Income.Clone(), Expense = (long[])day.Expense.Clone(),
+                Transactions = day.Transactions, Customers = day.Customers, UnitsSold = day.UnitsSold,
+            });
+        }
+
+        for (int i = 0; i < catalog.Count; i++)
+        {
+            if (sim.Stock.RetailPrice(i) != catalog[i].RrpPence) g.Prices[catalog[i].Id] = sim.Stock.RetailPrice(i);
+            foreach (StockLot lot in sim.Stock.WarehouseLots(i).Lots) g.Warehouse.Add(new LotDto { P = catalog[i].Id, Q = lot.Qty, E = lot.ExpiryDay });
+        }
+
+        foreach (FixtureStock fixture in sim.Stock.Fixtures.Values)
+        {
+            var fd = new FixtureDto { Id = fixture.ObjectId };
+            for (int shelf = 0; shelf < fixture.Shelves.Length; shelf++)
+            {
+                foreach (ShelfFacing f in fixture.Shelves[shelf])
+                {
+                    var facing = new FacingDto { Shelf = shelf, P = catalog[f.Product].Id, F = f.Facings };
+                    foreach (StockLot lot in f.Stock.Lots)
+                    {
+                        facing.Lots.Add(lot.Qty);
+                        facing.Lots.Add(lot.ExpiryDay);
+                    }
+
+                    fd.Facings.Add(facing);
+                }
+            }
+
+            if (fd.Facings.Count > 0) g.Fixtures.Add(fd);
+        }
+
+        return g;
+    }
+
+    private static void LoadGame(GameDto g, Simulation sim, List<string> warnings)
+    {
+        ProductCatalog catalog = sim.Registry.Products;
+        sim.Clock.Restore(g.Day, g.Minute);
+        var history = new List<DayLedger>();
+        foreach (LedgerDto l in g.Ledger)
+        {
+            var day = new DayLedger { Day = l.Day, Transactions = l.Transactions, Customers = l.Customers, UnitsSold = l.UnitsSold };
+            Array.Copy(l.Income, day.Income, Math.Min(l.Income.Length, day.Income.Length));
+            Array.Copy(l.Expense, day.Expense, Math.Min(l.Expense.Length, day.Expense.Length));
+            history.Add(day);
+        }
+
+        sim.Finance.Restore(g.Balance, history);
+        sim.Finance.UnlimitedMoney = g.UnlimitedMoney;
+        sim.Stock.RestoreWasted(g.WastedUnits);
+
+        var missing = new HashSet<string>();
+        foreach ((string id, long price) in g.Prices)
+        {
+            if (catalog.TryGetIndex(id, out int product)) sim.Stock.SetRetailPrice(product, price);
+            else missing.Add(id);
+        }
+
+        foreach (LotDto lot in g.Warehouse)
+        {
+            if (catalog.TryGetIndex(lot.P, out int product)) sim.Stock.Receive(product, lot.Q, lot.E);
+            else missing.Add(lot.P);
+        }
+
+        foreach (FixtureDto fd in g.Fixtures)
+        {
+            foreach (FacingDto f in fd.Facings)
+            {
+                if (!catalog.TryGetIndex(f.P, out int product))
+                {
+                    missing.Add(f.P);
+                    continue;
+                }
+
+                // Facings that no longer fit (the product or the shelf changed size) are dropped; their stock goes to the warehouse.
+                bool placed = sim.Stock.Allocate(fd.Id, f.Shelf, product, f.F).Ok;
+                for (int i = 0; i + 1 < f.Lots.Count; i += 2)
+                {
+                    if (placed) sim.Stock.RestoreShelfStock(fd.Id, f.Shelf, product, f.Lots[i], f.Lots[i + 1]);
+                    else sim.Stock.Receive(product, f.Lots[i], f.Lots[i + 1]);
+                }
+
+                if (!placed) warnings.Add($"'{catalog[product].DisplayName}' no longer fits its shelf and was moved to the warehouse.");
+            }
+        }
+
+        foreach (string id in missing) warnings.Add($"The product '{id}' no longer exists and was removed.");
     }
 
     // ---- loading ----
@@ -372,7 +536,11 @@ public static class SaveSystem
         }
 
         model.NextId = Math.Max(model.NextId, bd.NextId);
-        return new LoadResult(new Simulation(registry, model), dto.Meta, warnings);
+        var settings = new GameSettings { PlotWidthTiles = bd.Width, PlotDepthTiles = bd.Depth };
+        if (dto.Game is not null) settings = settings with { StartingMoneyPence = dto.Game.StartingMoney, UnlimitedMoney = dto.Game.UnlimitedMoney };
+        var sim = new Simulation(registry, model, settings);
+        if (dto.Game is not null) LoadGame(dto.Game, sim, warnings);
+        return new LoadResult(sim, dto.Meta, warnings);
     }
 
     private static bool Overlaps(BuildingModel model, CellRect footprint)

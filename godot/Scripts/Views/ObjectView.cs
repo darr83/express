@@ -79,8 +79,12 @@ public partial class ObjectView : Node3D
         if (_nodes.TryGetValue(id, out Node3D? node)) ApplyOverlay(node, overlay);
     }
 
+    /// <summary>The scene instance standing for an object, or null if there is none.</summary>
+    public Node3D? NodeOf(int id) => _nodes.TryGetValue(id, out Node3D? node) ? node : null;
+
     public static void ApplyOverlay(Node node, Material? overlay)
     {
+        if (node is MultiMeshInstance3D) return;   // products on the shelves keep their own colours
         if (node is GeometryInstance3D geometry) geometry.MaterialOverlay = overlay;
         foreach (Node child in node.GetChildren()) ApplyOverlay(child, overlay);
     }
