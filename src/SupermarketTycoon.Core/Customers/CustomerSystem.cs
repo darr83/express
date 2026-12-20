@@ -1,0 +1,1043 @@
+using System;
+using System.Collections.Generic;
+using SupermarketTycoon.Core.Building;
+using SupermarketTycoon.Core.Common;
+using SupermarketTycoon.Core.Definitions;
+using SupermarketTycoon.Core.Economy;
+using SupermarketTycoon.Core.Navigation;
+using SupermarketTycoon.Core.Products;
+using SupermarketTycoon.Core.Stock;
+using SupermarketTycoon.Core.Time;
+
+namespace SupermarketTycoon.Core.Customers;
+
+public enum CustomerState
+{
+    /// <summary>Walking to the next shelf on the list.</summary>
+    Shopping,
+
+    /// <summary>Standing at a shelf choosing.</summary>
+    Browsing,
+    ToCheckout,
+    Queueing,
+    Paying,
+    Leaving,
+}
+
+public enum LostSaleReason
+{
+    OutOfStock,
+    NotStocked,
+    TooExpensive,
+    CouldNotReach,
+}
+
+/// <summary>Why no customers are arriving, for the interface.</summary>
+public enum TradingStatus
+{
+    Open,
+    Closed,
+    NothingOnShelves,
+    NoCheckout,
+    NoWayIn,
+}
+
+public readonly record struct BasketLine(int Product, int Qty, long PricePence);
+
+/// <summary>One person in the store.</summary>
+public sealed class Customer
+{
+    internal readonly List<Stop> Stops = new();
+    internal readonly List<BasketLine> BasketLines = new();
+    internal FlowField? Field;
+    internal int FieldVersion = -1;
+    internal NavCell Target;
+    internal double Timer;
+    internal int StopIndex;
+
+    public required int Id { get; init; }
+    public required string Name { get; init; }
+    public required CustomerProfile Profile { get; init; }
+
+    /// <summary>Position in metres.</summary>
+    public float X { get; internal set; }
+    public float Z { get; internal set; }
+
+    /// <summary>Unit vector of the way they are facing.</summary>
+    public float DirX { get; internal set; }
+    public float DirZ { get; internal set; } = 1f;
+
+    public CustomerState State { get; internal set; }
+    public double Satisfaction { get; internal set; } = 70;
+    public long BudgetPence { get; init; }
+    public long BasketValuePence { get; internal set; }
+    public int BasketUnits { get; internal set; }
+    public IReadOnlyList<BasketLine> Basket => BasketLines;
+
+    /// <summary>What they paid at the till, once they have.</summary>
+    public long PaidPence { get; internal set; }
+    public int UnitsBought { get; internal set; }
+
+    /// <summary>How many different things they came for.</summary>
+    public int ListLength { get; internal set; }
+    public int ItemsFound { get; internal set; }
+    public int ItemsMissed { get; internal set; }
+
+    /// <summary>The checkout they are heading for or standing at, or 0.</summary>
+    public int CheckoutId { get; internal set; }
+    public double QueueWait { get; internal set; }
+
+    /// <summary>Their latest thought, in plain words.</summary>
+    public string Thought { get; internal set; } = "";
+
+    internal struct Stop
+    {
+        public int Subgroup, ObjectId, Shelf, Product, Qty;
+        public NavCell Cell;
+        public bool Retried;
+    }
+}
+
+/// <summary>One checkout and the people at it.</summary>
+public sealed class CheckoutLane
+{
+    internal readonly List<Customer> QueueList = new();
+
+    public required int ObjectId { get; init; }
+    public required EquipmentDef Def { get; init; }
+    internal NavCell Cell;
+    internal float FrontX, FrontZ, NormalX, NormalZ;
+    internal int Approaching;
+    internal double ServiceLeft;
+
+    public IReadOnlyList<Customer> Queue => QueueList;
+    public int ServedToday { get; internal set; }
+
+    /// <summary>
+    /// False for a staffed till with nobody on it. Until staff exist every checkout is treated as manned.
+    /// </summary>
+    public bool IsOpen { get; internal set; } = true;
+}
+
+/// <summary>Today's customer numbers.</summary>
+public sealed class CustomerStats
+{
+    public int Entered { get; internal set; }
+    public int Served { get; internal set; }
+    public int LeftEmptyHanded { get; internal set; }
+    public int WalkedOutOfQueue { get; internal set; }
+    public int[] LostSales { get; } = new int[Enum.GetValues<LostSaleReason>().Length];
+    public double SatisfactionSum { get; internal set; }
+    public int Departed { get; internal set; }
+    public double AverageSatisfaction => Departed == 0 ? 0 : SatisfactionSum / Departed;
+
+    internal void Reset()
+    {
+        Entered = Served = LeftEmptyHanded = WalkedOutOfQueue = Departed = 0;
+        SatisfactionSum = 0;
+        Array.Clear(LostSales);
+    }
+}
+
+/// <summary>
+/// Every customer: arrivals through the day, shopping lists, choosing between products, walking the
+/// store, queueing, paying and leaving. Customers are real individuals on the walking grid; what they
+/// take comes off the actual shelves and what they pay goes into the day's ledger.
+/// </summary>
+public sealed class CustomerSystem
+{
+    private const double BrowseMinutes = 0.6;
+    private const float QueueSpacing = 0.6f;
+    private const int MaxThoughts = 60;
+
+    /// <summary>Share of a day's customers arriving in each hour, relative to the busiest hour.</summary>
+    private static readonly double[] HourCurve =
+    {
+        0, 0, 0, 0, 0, 0, 0.15, 0.35, 0.55, 0.6, 0.7, 0.85, 1.0, 0.95, 0.75, 0.7, 0.8, 1.0, 0.95, 0.7, 0.5, 0.35, 0.2, 0,
+    };
+
+    private readonly BuildingModel _building;
+    private readonly NavGrid _nav;
+    private readonly StoreStock _stock;
+    private readonly Finance _finance;
+    private readonly GameClock _clock;
+    private readonly ProductCatalog _catalog;
+    private readonly Random _rng;
+    private readonly List<Customer> _customers = new();
+    private readonly Dictionary<int, CheckoutLane> _lanes = new();
+    private readonly Dictionary<(int ObjectId, bool Back), NavCell?> _access = new();
+    private readonly List<string> _thoughts = new();
+    private readonly double[] _subgroupWeight;
+    private double _subgroupWeightTotal;
+    private int _seenVersion = -1;
+    private NavCell? _street;
+    private double _arrivalDebt;
+    private double _appealTimer;
+    private int _inStockProducts;
+    private int _indoorTiles;
+    private int _nextId = 1;
+    private bool _resync = true;
+
+    public CustomerSystem(BuildingModel building, NavGrid nav, StoreStock stock, Finance finance, GameClock clock, int seed)
+    {
+        _building = building;
+        _nav = nav;
+        _stock = stock;
+        _finance = finance;
+        _clock = clock;
+        _catalog = stock.Catalog;
+        _rng = new Random(seed);
+        building.FloorChanged += _ => _resync = true;
+
+        // How often each subgroup appears on a shopping list: the demand of its products added up.
+        _subgroupWeight = new double[_catalog.Subgroups.Count];
+        foreach (ProductDef p in _catalog.Products) _subgroupWeight[p.Subgroup] = Math.Max(_subgroupWeight[p.Subgroup], p.BaseDemand);
+        foreach (double w in _subgroupWeight) _subgroupWeightTotal += w;
+    }
+
+    public IReadOnlyList<Customer> Customers => _customers;
+    public IReadOnlyDictionary<int, CheckoutLane> Lanes => _lanes;
+    public CustomerStats Today { get; } = new();
+
+    /// <summary>What people think of the store, 0 to 100. It follows the satisfaction of departing customers.</summary>
+    public double Reputation { get; internal set; } = 50;
+
+    public long ServedAllTime { get; internal set; }
+
+    /// <summary>Recent customer thoughts, newest last.</summary>
+    public IReadOnlyList<string> Thoughts => _thoughts;
+
+    public TradingStatus Status { get; private set; } = TradingStatus.Closed;
+
+    // Opening hours, in minutes after midnight.
+    public int OpensAt { get; set; } = 7 * 60;
+    public int ClosesAt { get; set; } = 22 * 60;
+    public int SundayOpensAt { get; set; } = 10 * 60;
+    public int SundayClosesAt { get; set; } = 16 * 60;
+
+    /// <summary>Raised when a customer has paid: the customer and the total in pence.</summary>
+    public event Action<Customer, long>? Paid;
+
+    public bool IsOpenNow
+    {
+        get
+        {
+            bool sunday = _clock.DayOfWeek == DayOfWeek.Sunday;
+            double m = _clock.MinuteOfDay;
+            return m >= (sunday ? SundayOpensAt : OpensAt) && m < (sunday ? SundayClosesAt : ClosesAt);
+        }
+    }
+
+    /// <summary>Customers expected per hour right now, before anyone is turned away by a full store.</summary>
+    public double ArrivalsPerHour
+    {
+        get
+        {
+            double appeal = 4.0 * Math.Sqrt(_inStockProducts);
+            double day = _clock.DayOfWeek switch { DayOfWeek.Saturday => 1.25, DayOfWeek.Friday => 1.1, DayOfWeek.Sunday => 1.0, _ => 0.9 };
+            return appeal * HourCurve[Math.Clamp(_clock.Hour, 0, 23)] * day * (0.4 + Reputation / 50.0 * 0.6);
+        }
+    }
+
+    /// <summary>Most customers the store holds at once: one for every 2.5 m² of indoor floor.</summary>
+    public int Capacity => (int)(_indoorTiles / 2.5);
+
+    internal void StartDay() => Today.Reset();
+
+    // ------------------------------------------------------------------------------------------------
+    // The step
+    // ------------------------------------------------------------------------------------------------
+
+    public void Update(double minutes)
+    {
+        if (minutes <= 0) return;
+        Sync();
+        _appealTimer -= minutes;
+        if (_appealTimer <= 0)
+        {
+            _appealTimer = 5;
+            RefreshAppeal();
+        }
+
+        Spawn(minutes);
+        for (int i = _customers.Count - 1; i >= 0; i--)
+        {
+            Customer c = _customers[i];
+            if (!Step(c, minutes)) continue;
+            Depart(c);
+            _customers.RemoveAt(i);
+        }
+
+        foreach (CheckoutLane lane in _lanes.Values) Serve(lane, minutes);
+    }
+
+    private void Sync()
+    {
+        if (_seenVersion == _nav.Version && !_resync) return;
+        _seenVersion = _nav.Version;
+        _resync = false;
+        _access.Clear();
+
+        // Checkouts come and go with the building.
+        var seen = new HashSet<int>();
+        foreach (PlacedObject o in _building.Objects.Values)
+        {
+            EquipmentDef def = _building.DefOf(o);
+            if (def.Checkout == CheckoutKind.None) continue;
+            seen.Add(o.Id);
+            if (!_lanes.TryGetValue(o.Id, out CheckoutLane? lane)) _lanes[o.Id] = lane = new CheckoutLane { ObjectId = o.Id, Def = def };
+            (float fx, float fz, float nx, float nz) = FrontPoint(o, back: false);
+            lane.FrontX = fx;
+            lane.FrontZ = fz;
+            lane.NormalX = nx;
+            lane.NormalZ = nz;
+            lane.Cell = AccessCell(o.Id, false) ?? new NavCell(-1, -1);
+        }
+
+        foreach (int id in new List<int>(_lanes.Keys))
+        {
+            if (seen.Contains(id)) continue;
+            foreach (Customer c in _lanes[id].QueueList)
+            {
+                c.State = CustomerState.ToCheckout;
+                c.CheckoutId = 0;
+            }
+
+            _lanes.Remove(id);
+        }
+
+        _indoorTiles = 0;
+        for (int z = 0; z < _building.DepthTiles; z++)
+            for (int x = 0; x < _building.WidthTiles; x++)
+                if (_building.HasIndoorFloor(new TilePos(x, z))) _indoorTiles++;
+
+        _street = FindStreet();
+        RefreshAppeal();
+    }
+
+    /// <summary>The square on the edge of the plot with the shortest walk to a checkout: where customers appear and leave.</summary>
+    private NavCell? FindStreet()
+    {
+        FlowField? field = null;
+        foreach (CheckoutLane lane in _lanes.Values)
+        {
+            field = _nav.FieldTo(lane.Cell);
+            if (field is not null) break;
+        }
+
+        if (field is null) return null;
+        NavCell? best = null;
+        int bestDistance = FlowField.Unreachable;
+        void Consider(int x, int z)
+        {
+            var c = new NavCell(x, z);
+            int d = field.Distance(c);
+            if (d >= bestDistance) return;
+            bestDistance = d;
+            best = c;
+        }
+
+        for (int x = 0; x < _nav.Width; x++)
+        {
+            Consider(x, 0);
+            Consider(x, _nav.Depth - 1);
+        }
+
+        for (int z = 0; z < _nav.Depth; z++)
+        {
+            Consider(0, z);
+            Consider(_nav.Width - 1, z);
+        }
+
+        return best;
+    }
+
+    private void RefreshAppeal()
+    {
+        _inStockProducts = 0;
+        for (int i = 0; i < _catalog.Count; i++)
+            if (_stock.ShelfUnits(i) > 0) _inStockProducts++;
+
+        bool anyLane = false;
+        foreach (CheckoutLane lane in _lanes.Values) anyLane |= lane.IsOpen && _nav.InGrid(lane.Cell);
+        Status = !IsOpenNow ? TradingStatus.Closed
+            : !anyLane ? TradingStatus.NoCheckout
+            : _street is null ? TradingStatus.NoWayIn
+            : _inStockProducts == 0 ? TradingStatus.NothingOnShelves
+            : TradingStatus.Open;
+    }
+
+    // ------------------------------------------------------------------------------------------------
+    // Arrivals and shopping lists
+    // ------------------------------------------------------------------------------------------------
+
+    private void Spawn(double minutes)
+    {
+        if (!IsOpenNow)
+        {
+            Status = TradingStatus.Closed;
+            return;
+        }
+
+        if (Status == TradingStatus.Closed) RefreshAppeal();
+        if (Status != TradingStatus.Open || _street is null) return;
+
+        _arrivalDebt += ArrivalsPerHour / 60.0 * minutes;
+        while (_arrivalDebt >= 1)
+        {
+            _arrivalDebt -= 1;
+            if (_customers.Count >= Capacity) continue;   // the store looks packed; they go elsewhere
+            Enter();
+        }
+    }
+
+    /// <summary>Brings one customer in from the street, whatever the time or the arrival rate. Null if the store cannot be reached.</summary>
+    public Customer? Enter(CustomerProfile? profile = null)
+    {
+        Sync();
+        if (_street is null) return null;
+        profile ??= CustomerProfile.Pick(_rng);
+        (float sx, float sz) = _street.Value.Centre;
+        var c = new Customer
+        {
+            Id = _nextId++,
+            Name = PersonNames.Random(_rng),
+            Profile = profile,
+            BudgetPence = _rng.Next(profile.MinBudgetPence, profile.MaxBudgetPence + 1),
+            X = sx,
+            Z = sz,
+            State = CustomerState.Shopping,
+        };
+        WriteList(c);
+        _customers.Add(c);
+        Today.Entered++;
+        _finance.Today.Customers++;
+        if (c.Stops.Count == 0) FinishShopping(c);
+        else Head(c, c.Stops[0].Cell);
+        return c;
+    }
+
+    /// <summary>Decides what the customer came for and where each thing is, nearest first.</summary>
+    private void WriteList(Customer c)
+    {
+        int count = _rng.Next(c.Profile.MinItems, c.Profile.MaxItems + 1);
+        var wanted = new HashSet<int>();
+        for (int i = 0; i < count * 3 && wanted.Count < count; i++) wanted.Add(PickSubgroup());
+        c.ListLength = wanted.Count;
+
+        foreach (int subgroup in wanted)
+        {
+            int qty = 1 + (_rng.NextDouble() < 0.35 ? _rng.Next(0, c.Profile.MaxQuantity) : 0);
+            if (Choose(c, subgroup, out Customer.Stop stop, out LostSaleReason reason))
+            {
+                stop.Qty = qty;
+                c.Stops.Add(stop);
+            }
+            else
+            {
+                Miss(c, subgroup, reason);
+            }
+        }
+
+        // Visit the shelves in a sensible order: always the nearest one next.
+        float x = c.X, z = c.Z;
+        for (int i = 0; i < c.Stops.Count; i++)
+        {
+            int best = i;
+            float bestDistance = float.MaxValue;
+            for (int j = i; j < c.Stops.Count; j++)
+            {
+                (float sx, float sz) = c.Stops[j].Cell.Centre;
+                float d = MathF.Abs(sx - x) + MathF.Abs(sz - z);
+                if (d >= bestDistance) continue;
+                bestDistance = d;
+                best = j;
+            }
+
+            (c.Stops[i], c.Stops[best]) = (c.Stops[best], c.Stops[i]);
+            (x, z) = c.Stops[i].Cell.Centre;
+        }
+    }
+
+    private int PickSubgroup()
+    {
+        double roll = _rng.NextDouble() * _subgroupWeightTotal;
+        for (int i = 0; i < _subgroupWeight.Length; i++)
+        {
+            roll -= _subgroupWeight[i];
+            if (roll <= 0) return i;
+        }
+
+        return _subgroupWeight.Length - 1;
+    }
+
+    /// <summary>
+    /// Picks which product of a subgroup the customer will buy and from which shelf, weighing price,
+    /// quality, brand, and how well the shelf shows the product off.
+    /// </summary>
+    private bool Choose(Customer c, int subgroup, out Customer.Stop stop, out LostSaleReason reason)
+    {
+        stop = default;
+        CustomerProfile profile = c.Profile;
+        FlowField? fromStreet = _street is null ? null : _nav.FieldTo(_street.Value);
+        bool ranged = false, inStock = false, affordable = false;
+        double total = 0;
+        var options = new List<(Customer.Stop Stop, double Weight)>();
+
+        foreach (FixtureStock fixture in _stock.Fixtures.Values)
+        {
+            if (!_building.Objects.TryGetValue(fixture.ObjectId, out PlacedObject? obj)) continue;
+            EquipmentDef def = _building.DefOf(obj);
+            for (int shelf = 0; shelf < fixture.Shelves.Length; shelf++)
+            {
+                foreach (ShelfFacing facing in fixture.Shelves[shelf])
+                {
+                    ProductDef p = _catalog[facing.Product];
+                    if (p.Subgroup != subgroup) continue;
+                    ranged = true;
+                    if (facing.Stock.Total == 0) continue;
+                    inStock = true;
+                    long price = _stock.RetailPrice(p.Index);
+                    double over = (double)price / p.RrpPence - 1.0;
+                    if (over > profile.MaxOverRrp) continue;
+                    affordable = true;
+                    (ShelfLevelDef level, bool back) = StoreStock.ShelfOf(def, shelf);
+                    NavCell? cell = AccessCell(fixture.ObjectId, back);
+                    if (cell is null || fromStreet is null || !fromStreet.Reaches(cell.Value)) continue;
+
+                    double weight = p.BaseDemand
+                                    * profile.TierWeights[(int)p.Tier]
+                                    * Math.Exp(-profile.PriceSensitivity * over * 4.0)
+                                    * (0.6 + 0.8 * p.Quality * profile.QualityPreference)
+                                    * ShelfAppeal(level, def);
+                    if (weight <= 0) continue;
+                    options.Add((new Customer.Stop { Subgroup = subgroup, ObjectId = fixture.ObjectId, Shelf = shelf, Product = p.Index, Cell = cell.Value }, weight));
+                    total += weight;
+                }
+            }
+        }
+
+        reason = !ranged ? LostSaleReason.NotStocked : !inStock ? LostSaleReason.OutOfStock : !affordable ? LostSaleReason.TooExpensive : LostSaleReason.CouldNotReach;
+        if (options.Count == 0) return false;
+        double roll = _rng.NextDouble() * total;
+        foreach ((Customer.Stop option, double weight) in options)
+        {
+            roll -= weight;
+            if (roll > 0) continue;
+            stop = option;
+            return true;
+        }
+
+        stop = options[^1].Stop;
+        return true;
+    }
+
+    /// <summary>Eye-level shelves sell best and floor-level worst; promotional equipment adds its own bonus.</summary>
+    public static double ShelfAppeal(ShelfLevelDef level, EquipmentDef def)
+    {
+        double height = level.HeightM >= 0.85f && level.HeightM <= 1.45f ? 1.3 : level.HeightM < 0.3f ? 0.8 : 1.0;
+        return height * def.MerchandisingBonus;
+    }
+
+    private void Miss(Customer c, int subgroup, LostSaleReason reason)
+    {
+        c.ItemsMissed++;
+        Today.LostSales[(int)reason]++;
+        string what = _catalog.Subgroups[subgroup].Name.ToLowerInvariant();
+        switch (reason)
+        {
+            case LostSaleReason.OutOfStock:
+                c.Satisfaction -= 8;
+                Think(c, $"The {what} had sold out.");
+                break;
+            case LostSaleReason.NotStocked:
+                c.Satisfaction -= 4;
+                Think(c, $"They don't sell {what} here.");
+                break;
+            case LostSaleReason.TooExpensive:
+                c.Satisfaction -= 6;
+                Think(c, $"The {what} was too expensive.");
+                break;
+            default:
+                c.Satisfaction -= 6;
+                Think(c, $"I couldn't get to the {what}.");
+                break;
+        }
+    }
+
+    private void Think(Customer c, string text)
+    {
+        c.Thought = text;
+        _thoughts.Add($"{_clock.TimeText}  {c.Name} ({c.Profile.Name.ToLowerInvariant()}): {text}");
+        if (_thoughts.Count > MaxThoughts) _thoughts.RemoveAt(0);
+    }
+
+    // ------------------------------------------------------------------------------------------------
+    // One customer, one step. Returns true when they have left the plot.
+    // ------------------------------------------------------------------------------------------------
+
+    private bool Step(Customer c, double minutes)
+    {
+        switch (c.State)
+        {
+            case CustomerState.Shopping:
+            {
+                WalkResult r = Walk(c, minutes);
+                if (r == WalkResult.Arrived)
+                {
+                    Customer.Stop stop = c.Stops[c.StopIndex];
+                    Face(c, stop.ObjectId);
+                    c.State = CustomerState.Browsing;
+                    c.Timer = BrowseMinutes * (0.6 + _rng.NextDouble() * 0.8);
+                }
+                else if (r == WalkResult.Stuck)
+                {
+                    Miss(c, c.Stops[c.StopIndex].Subgroup, LostSaleReason.CouldNotReach);
+                    NextStop(c);
+                }
+
+                return false;
+            }
+
+            case CustomerState.Browsing:
+                c.Timer -= minutes;
+                if (c.Timer > 0) return false;
+                TakeFromShelf(c);
+                if (c.State == CustomerState.Browsing) NextStop(c);
+                return false;
+
+            case CustomerState.ToCheckout:
+            {
+                if (c.CheckoutId == 0 || !_lanes.ContainsKey(c.CheckoutId))
+                {
+                    ChooseCheckout(c);
+                    return false;
+                }
+
+                WalkResult r = Walk(c, minutes);
+                if (r == WalkResult.Arrived)
+                {
+                    CheckoutLane lane = _lanes[c.CheckoutId];
+                    lane.Approaching = Math.Max(0, lane.Approaching - 1);
+                    lane.QueueList.Add(c);
+                    c.State = CustomerState.Queueing;
+                    c.QueueWait = 0;
+                }
+                else if (r == WalkResult.Stuck)
+                {
+                    _lanes[c.CheckoutId].Approaching = Math.Max(0, _lanes[c.CheckoutId].Approaching - 1);
+                    c.CheckoutId = 0;
+                    Abandon(c, "I couldn't get to a checkout.");
+                }
+
+                return false;
+            }
+
+            case CustomerState.Queueing:
+            case CustomerState.Paying:
+                StandInQueue(c, minutes);
+                return false;
+
+            default:
+            {
+                WalkResult r = Walk(c, minutes);
+                return r != WalkResult.Walking;
+            }
+        }
+    }
+
+    private void NextStop(Customer c)
+    {
+        c.StopIndex++;
+        if (c.StopIndex >= c.Stops.Count) FinishShopping(c);
+        else
+        {
+            c.State = CustomerState.Shopping;
+            Head(c, c.Stops[c.StopIndex].Cell);
+        }
+    }
+
+    private void TakeFromShelf(Customer c)
+    {
+        Customer.Stop stop = c.Stops[c.StopIndex];
+        long price = _stock.RetailPrice(stop.Product);
+        long room = c.BudgetPence - c.BasketValuePence;
+        int want = (int)Math.Min(stop.Qty, price > 0 ? room / price : stop.Qty);
+        if (want <= 0)
+        {
+            // Out of money: head for the tills with what they have.
+            Think(c, "That's all I can afford today.");
+            c.StopIndex = c.Stops.Count;
+            FinishShopping(c);
+            return;
+        }
+
+        int got = _stock.TakeFromShelf(stop.ObjectId, stop.Shelf, stop.Product, want);
+        if (got == 0)
+        {
+            // Someone else took the last one. Look once for the same kind of thing elsewhere.
+            if (!stop.Retried && Choose(c, stop.Subgroup, out Customer.Stop again, out _))
+            {
+                again.Qty = stop.Qty;
+                again.Retried = true;
+                c.Stops.Add(again);
+            }
+            else
+            {
+                Miss(c, stop.Subgroup, LostSaleReason.OutOfStock);
+            }
+
+            return;
+        }
+
+        AddToBasket(c, stop.Product, got, price);
+        c.ItemsFound++;
+        c.Satisfaction = Math.Min(100, c.Satisfaction + 2);
+
+        // An unplanned extra from the same unit, more likely from a promotional display.
+        if (!_building.Objects.TryGetValue(stop.ObjectId, out PlacedObject? obj)) return;
+        EquipmentDef def = _building.DefOf(obj);
+        if (_rng.NextDouble() >= c.Profile.ImpulseChance * def.MerchandisingBonus) return;
+        FixtureStock? fixture = _stock.FixtureOf(stop.ObjectId);
+        if (fixture is null) return;
+        int levels = def.Shelves.Count;
+        bool back = stop.Shelf >= levels;
+        var extras = new List<(int Shelf, int Product)>();
+        for (int shelf = back ? levels : 0; shelf < (back ? levels * 2 : levels) && shelf < fixture.Shelves.Length; shelf++)
+            foreach (ShelfFacing f in fixture.Shelves[shelf])
+                if (f.Stock.Total > 0 && f.Product != stop.Product && _stock.RetailPrice(f.Product) <= c.BudgetPence - c.BasketValuePence &&
+                    (double)_stock.RetailPrice(f.Product) / _catalog[f.Product].RrpPence - 1.0 <= c.Profile.MaxOverRrp)
+                    extras.Add((shelf, f.Product));
+        if (extras.Count == 0) return;
+        (int extraShelf, int extraProduct) = extras[_rng.Next(extras.Count)];
+        long extraPrice = _stock.RetailPrice(extraProduct);
+        if (_stock.TakeFromShelf(stop.ObjectId, extraShelf, extraProduct, 1) == 1) AddToBasket(c, extraProduct, 1, extraPrice);
+    }
+
+    private static void AddToBasket(Customer c, int product, int qty, long price)
+    {
+        for (int i = 0; i < c.BasketLines.Count; i++)
+        {
+            if (c.BasketLines[i].Product != product || c.BasketLines[i].PricePence != price) continue;
+            c.BasketLines[i] = c.BasketLines[i] with { Qty = c.BasketLines[i].Qty + qty };
+            c.BasketValuePence += price * qty;
+            c.BasketUnits += qty;
+            return;
+        }
+
+        c.BasketLines.Add(new BasketLine(product, qty, price));
+        c.BasketValuePence += price * qty;
+        c.BasketUnits += qty;
+    }
+
+    private void FinishShopping(Customer c)
+    {
+        if (c.BasketUnits == 0)
+        {
+            c.Satisfaction -= 15;
+            Today.LeftEmptyHanded++;
+            Think(c, "I'm leaving with nothing.");
+            Leave(c);
+            return;
+        }
+
+        c.State = CustomerState.ToCheckout;
+        c.CheckoutId = 0;
+        ChooseCheckout(c);
+    }
+
+    // ------------------------------------------------------------------------------------------------
+    // Checkouts
+    // ------------------------------------------------------------------------------------------------
+
+    private void ChooseCheckout(Customer c)
+    {
+        CheckoutLane? best = null;
+        double bestCost = double.MaxValue;
+        var here = NavCell.At(c.X, c.Z);
+        foreach (CheckoutLane lane in _lanes.Values)
+        {
+            if (!lane.IsOpen) continue;
+            FlowField? field = _nav.FieldTo(lane.Cell);
+            if (field is null || !field.Reaches(here)) continue;
+            // Each person ahead is worth a fair walk; people judge queues by length.
+            double waiting = lane.QueueList.Count + lane.Approaching;
+            double cost = waiting * 8.0 / Math.Max(0.5, lane.Def.ItemsPerMinute) + field.Metres(here) * 0.15;
+            if (cost >= bestCost) continue;
+            bestCost = cost;
+            best = lane;
+        }
+
+        if (best is null)
+        {
+            Abandon(c, "There was no checkout open.");
+            return;
+        }
+
+        best.Approaching++;
+        c.CheckoutId = best.ObjectId;
+        c.State = CustomerState.ToCheckout;
+        Head(c, best.Cell);
+    }
+
+    private void StandInQueue(Customer c, double minutes)
+    {
+        if (!_lanes.TryGetValue(c.CheckoutId, out CheckoutLane? lane))
+        {
+            c.State = CustomerState.ToCheckout;
+            c.CheckoutId = 0;
+            return;
+        }
+
+        int place = lane.QueueList.IndexOf(c);
+        if (place < 0)
+        {
+            c.State = CustomerState.ToCheckout;
+            c.CheckoutId = 0;
+            return;
+        }
+
+        // Shuffle up to their place in the line.
+        int slot = Math.Min(place, 10);
+        float tx = lane.FrontX + lane.NormalX * QueueSpacing * slot, tz = lane.FrontZ + lane.NormalZ * QueueSpacing * slot;
+        float dx = tx - c.X, dz = tz - c.Z;
+        float distance = MathF.Sqrt(dx * dx + dz * dz);
+        float step = (float)(c.Profile.Speed * minutes);
+        if (distance <= step || distance < 0.01f)
+        {
+            c.X = tx;
+            c.Z = tz;
+        }
+        else
+        {
+            c.X += dx / distance * step;
+            c.Z += dz / distance * step;
+        }
+
+        c.DirX = -lane.NormalX;
+        c.DirZ = -lane.NormalZ;
+
+        if (place == 0) return;   // being served: Serve() looks after them
+        c.QueueWait += minutes;
+        if (c.QueueWait <= c.Profile.Patience) return;
+        lane.QueueList.Remove(c);
+        c.CheckoutId = 0;
+        Today.WalkedOutOfQueue++;
+        Abandon(c, "The queue was far too long. I've left my shopping.");
+    }
+
+    private void Serve(CheckoutLane lane, double minutes)
+    {
+        if (lane.QueueList.Count == 0 || !lane.IsOpen) return;
+        Customer c = lane.QueueList[0];
+        if (c.State == CustomerState.Queueing)
+        {
+            // Wait until they have actually reached the till before starting to scan.
+            float dx = lane.FrontX - c.X, dz = lane.FrontZ - c.Z;
+            if (dx * dx + dz * dz > 0.05f) return;
+            c.State = CustomerState.Paying;
+            lane.ServiceLeft = c.BasketUnits / Math.Max(0.1, lane.Def.ItemsPerMinute) + lane.Def.PaymentMinutes;
+            return;
+        }
+
+        lane.ServiceLeft -= minutes;
+        if (lane.ServiceLeft > 0) return;
+
+        long total = c.BasketValuePence;
+        _finance.Earn(LedgerCategory.Sales, total);
+        _finance.Today.Transactions++;
+        _finance.Today.UnitsSold += c.BasketUnits;
+        Today.Served++;
+        ServedAllTime++;
+        lane.ServedToday++;
+        lane.QueueList.RemoveAt(0);
+        c.CheckoutId = 0;
+        if (c.QueueWait > c.Profile.Patience * 0.5)
+        {
+            c.Satisfaction -= 10;
+            Think(c, "That queue took a while.");
+        }
+        else if (c.ItemsMissed == 0)
+        {
+            c.Satisfaction = Math.Min(100, c.Satisfaction + 8);
+            Think(c, "Got everything on my list.");
+        }
+
+        c.BasketLines.Clear();   // the goods are theirs now
+        c.PaidPence = total;
+        c.UnitsBought = c.BasketUnits;
+        c.BasketValuePence = 0;
+        c.BasketUnits = 0;
+        Paid?.Invoke(c, total);
+        Leave(c);
+    }
+
+    /// <summary>Gives up: the basket is left behind and the customer walks out unhappy.</summary>
+    private void Abandon(Customer c, string thought)
+    {
+        ReturnBasket(c);
+        c.Satisfaction -= 30;
+        Think(c, thought);
+        Leave(c);
+    }
+
+    private void ReturnBasket(Customer c)
+    {
+        foreach (BasketLine line in c.BasketLines) _stock.ReturnFromCustomer(line.Product, line.Qty);
+        c.BasketLines.Clear();
+        c.BasketValuePence = 0;
+        c.BasketUnits = 0;
+    }
+
+    private void Leave(Customer c)
+    {
+        c.State = CustomerState.Leaving;
+        if (_street is not null) Head(c, _street.Value);
+    }
+
+    private void Depart(Customer c)
+    {
+        ReturnBasket(c);   // only ever non-empty if they were cut off on the way out
+        double satisfaction = Math.Clamp(c.Satisfaction, 0, 100);
+        Today.Departed++;
+        Today.SatisfactionSum += satisfaction;
+        Reputation = Math.Clamp(Reputation + (satisfaction - Reputation) * 0.01, 0, 100);
+    }
+
+    /// <summary>
+    /// Sends everyone home at once and puts their baskets back into stock. Used when the plot is replaced
+    /// and when a game is saved, because people in the store are not part of a save.
+    /// </summary>
+    public IReadOnlyList<BasketLine> ClearCustomers(bool returnBaskets)
+    {
+        var lines = new List<BasketLine>();
+        foreach (Customer c in _customers)
+        {
+            lines.AddRange(c.BasketLines);
+            if (returnBaskets) ReturnBasket(c);
+        }
+
+        if (returnBaskets) _customers.Clear();
+        foreach (CheckoutLane lane in _lanes.Values)
+        {
+            if (!returnBaskets) continue;
+            lane.QueueList.Clear();
+            lane.Approaching = 0;
+        }
+
+        return lines;
+    }
+
+    // ------------------------------------------------------------------------------------------------
+    // Walking
+    // ------------------------------------------------------------------------------------------------
+
+    private enum WalkResult
+    {
+        Walking,
+        Arrived,
+        Stuck,
+    }
+
+    private void Head(Customer c, NavCell target)
+    {
+        c.Target = target;
+        c.Field = _nav.FieldTo(target);
+        c.FieldVersion = _nav.Version;
+    }
+
+    private WalkResult Walk(Customer c, double minutes)
+    {
+        if (c.FieldVersion != _nav.Version || c.Field is null)
+        {
+            // The store changed under their feet. Work the route out again, and step out of any new obstacle.
+            c.Field = _nav.FieldTo(c.Target);
+            c.FieldVersion = _nav.Version;
+            NavCell? free = _nav.NearestWalkable(NavCell.At(c.X, c.Z), 8);
+            if (free is null || c.Field is null) return WalkResult.Stuck;
+            if (free.Value != NavCell.At(c.X, c.Z)) (c.X, c.Z) = free.Value.Centre;
+        }
+
+        FlowField field = c.Field;
+        double remaining = c.Profile.Speed * minutes;
+        for (int guard = 0; guard < 64 && remaining > 1e-6; guard++)
+        {
+            var here = NavCell.At(c.X, c.Z);
+            if (!field.Reaches(here)) return WalkResult.Stuck;
+            NavCell next = here == c.Target ? here : _nav.NextStep(field, here);
+            if (next == here && here != c.Target) return WalkResult.Stuck;
+            (float gx, float gz) = next.Centre;
+            float dx = gx - c.X, dz = gz - c.Z;
+            float distance = MathF.Sqrt(dx * dx + dz * dz);
+            if (distance < 1e-4f)
+            {
+                if (here == c.Target) return WalkResult.Arrived;
+                continue;
+            }
+
+            c.DirX = dx / distance;
+            c.DirZ = dz / distance;
+            float move = (float)Math.Min(remaining, distance);
+            c.X += c.DirX * move;
+            c.Z += c.DirZ * move;
+            remaining -= move;
+            if (here == c.Target && move >= distance - 1e-4f) return WalkResult.Arrived;
+        }
+
+        return WalkResult.Walking;
+    }
+
+    private void Face(Customer c, int objectId)
+    {
+        if (!_building.Objects.TryGetValue(objectId, out PlacedObject? o)) return;
+        CellRect r = _building.FootprintOf(o);
+        float dx = (r.X + r.W * 0.5f) * GridConstants.CellSize - c.X, dz = (r.Z + r.D * 0.5f) * GridConstants.CellSize - c.Z;
+        float d = MathF.Sqrt(dx * dx + dz * dz);
+        if (d < 1e-3f) return;
+        c.DirX = dx / d;
+        c.DirZ = dz / d;
+    }
+
+    // ------------------------------------------------------------------------------------------------
+    // Where to stand
+    // ------------------------------------------------------------------------------------------------
+
+    /// <summary>The point half a step out from the middle of an object's front (or back), and the outward direction.</summary>
+    private (float X, float Z, float NormalX, float NormalZ) FrontPoint(PlacedObject o, bool back)
+    {
+        CellRect r = _building.FootprintOf(o);
+        (int fx, int fz) = o.Rotation.Front();
+        if (back) (fx, fz) = (-fx, -fz);
+        const float cell = GridConstants.CellSize;
+        float cx = (r.X + r.W * 0.5f) * cell, cz = (r.Z + r.D * 0.5f) * cell;
+        float hx = r.W * cell * 0.5f, hz = r.D * cell * 0.5f;
+        return (cx + fx * (hx + 0.25f), cz + fz * (hz + 0.25f), fx, fz);
+    }
+
+    /// <summary>The square a person stands on to use an object from the front or back. Null if it is blocked.</summary>
+    public NavCell? AccessCell(int objectId, bool back)
+    {
+        if (_access.TryGetValue((objectId, back), out NavCell? cached)) return cached;
+        NavCell? result = null;
+        if (_building.Objects.TryGetValue(objectId, out PlacedObject? o))
+        {
+            (float x, float z, float nx, float nz) = FrontPoint(o, back);
+            CellRect r = _building.FootprintOf(o);
+            // Try the middle of the front first, then work outwards along it.
+            float along = (nx != 0 ? r.D : r.W) * GridConstants.CellSize * 0.5f;
+            for (float offset = 0; offset <= along && result is null; offset += NavCell.Size)
+            {
+                for (int side = 0; side < 2 && result is null; side++)
+                {
+                    // Nudged a hair off the grid line so a point on a boundary lands in a definite square.
+                    float shift = (side == 0 ? offset : -offset) - 0.01f;
+                    var cell = NavCell.At(nx != 0 ? x : x + shift, nz != 0 ? z : z + shift);
+                    if (_nav.IsWalkable(cell)) result = cell;
+                }
+            }
+        }
+
+        _access[(objectId, back)] = result;
+        return result;
+    }
+}

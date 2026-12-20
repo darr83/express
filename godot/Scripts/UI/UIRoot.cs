@@ -44,6 +44,12 @@ public partial class UIRoot : CanvasLayer
     private readonly Button[] _speedButtons = new Button[Core.Time.GameClock.Speeds.Length];
     private ProductsWindow _products = null!;
     private FixturePanel _fixture = null!;
+    private CustomersWindow _customers = null!;
+    private CustomerCard _customerCard = null!;
+    private Label _trade = null!;
+
+    public CustomersWindow Customers => _customers;
+    public CustomerCard CustomerCard => _customerCard;
 
     public ProductsWindow Products => _products;
     public FixturePanel Fixture => _fixture;
@@ -70,6 +76,20 @@ public partial class UIRoot : CanvasLayer
         _products = new ProductsWindow { Name = "ProductsWindow" };
         _root.AddChild(_products);
         _products.Setup();
+
+        _customers = new CustomersWindow { Name = "CustomersWindow" };
+        _root.AddChild(_customers);
+        _customers.Setup();
+
+        _customerCard = new CustomerCard { Name = "CustomerCard" };
+        _root.AddChild(_customerCard);
+        _customerCard.Setup(main.Customers);
+        main.Build.EmptyClick += screen =>
+        {
+            Core.Customers.Customer? hit = main.Customers.Pick(main.CameraRig.Camera, screen);
+            if (hit is not null) _customerCard.Show(hit);
+            else _customerCard.Close();
+        };
 
         _saveLoad = new SaveLoadDialog { Name = "SaveLoadDialog" };
         _root.AddChild(_saveLoad);
@@ -109,6 +129,8 @@ public partial class UIRoot : CanvasLayer
         _storeName.Text = GameRoot.Instance.StoreName;
         _products.Bind(sim);
         _fixture.Bind(sim);
+        _customers.Bind(sim);
+        _customerCard.Bind(sim);
         OnHistoryChanged();
         RefreshViewButtons();
         RefreshTool();
@@ -143,7 +165,7 @@ public partial class UIRoot : CanvasLayer
         _storeName.AddThemeFontSizeOverride("font_size", 20);
         hud.AddChild(_storeName);
         hud.AddChild(new VSeparator());
-        _clock = new Label { CustomMinimumSize = new Vector2(190, 0) };
+        _clock = new Label { CustomMinimumSize = new Vector2(196, 0) };
         _clock.AddThemeFontSizeOverride("font_size", 18);
         hud.AddChild(_clock);
         string[] speedNames = { "Pause", "1×", "2×", "4×", "8×" };
@@ -160,15 +182,22 @@ public partial class UIRoot : CanvasLayer
         _money = new Label { TooltipText = "Money in the bank", MouseFilter = Control.MouseFilterEnum.Stop };
         _money.AddThemeFontSizeOverride("font_size", 18);
         hud.AddChild(_money);
-        _today = new Label { Modulate = new Color(1, 1, 1, 0.8f) };
+        _today = new Label { Modulate = new Color(1, 1, 1, 0.8f), MouseFilter = Control.MouseFilterEnum.Stop };
         hud.AddChild(_today);
         hud.AddChild(new Control { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, MouseFilter = Control.MouseFilterEnum.Ignore });
+        _trade = new Label { MouseFilter = Control.MouseFilterEnum.Ignore };
+        hud.AddChild(_trade);
+        hud.AddChild(MakeButton("Customers", "Today's customers, lost sales and what people are saying", () =>
+        {
+            if (_customers.Visible) _customers.Visible = false;
+            else _customers.Open();
+        }));
         hud.AddChild(MakeButton("Products", "Prices, stock and ordering for every product", () =>
         {
             if (_products.Visible) _products.Visible = false;
             else _products.Open();
         }));
-        hud.AddChild(MakeButton("Restock shelves", "Fill every shelf from the warehouse", () =>
+        hud.AddChild(MakeButton("Restock", "Fill every shelf from the warehouse", () =>
         {
             int moved = _sim.Stock.RestockAll();
             ShowStatus(moved > 0 ? $"Moved {moved} units from the warehouse to the shelves" : "Nothing to restock", moved == 0);
@@ -242,7 +271,9 @@ public partial class UIRoot : CanvasLayer
         int windows = 0;
         foreach (PlacedOpening o in b.Openings.Values)
             if (b.DefOf(o).Kind == OpeningKind.Window) windows++;
-        _stats.Text = $"Plot {b.WidthTiles} × {b.DepthTiles} m   Floor {floor} m²   Doors {b.Openings.Count - windows}   Windows {windows}   Items {b.Objects.Count}";
+        _stats.Text = $"Plot {b.WidthTiles} × {b.DepthTiles} m   Floor {floor} m²   Items {b.Objects.Count}";
+        _stats.TooltipText = $"{b.Openings.Count - windows} doors, {windows} windows";
+        _stats.MouseFilter = Control.MouseFilterEnum.Stop;
     }
 
     private void RefreshHud()
@@ -259,7 +290,25 @@ public partial class UIRoot : CanvasLayer
             _hudColoured = true;
             _money.AddThemeColorOverride("font_color", inDebt ? new Color("#ff7b6b") : new Color("#c8f0c8"));
         }
-        _today.Text = $"Today: in {Core.Economy.Finance.Format(finance.Today.TotalIncome)}   out {Core.Economy.Finance.Format(finance.Today.TotalExpense)}";
+        _trade.Text = _sim.Customers.Status == Core.Customers.TradingStatus.Open
+            ? $"Open   {_sim.Customers.Customers.Count} in store   Reputation {_sim.Customers.Reputation:0}"
+            : TradingText(_sim.Customers, _sim);
+        _today.Text = $"Today +{Core.Economy.Finance.Format(finance.Today.TotalIncome)}  −{Core.Economy.Finance.Format(finance.Today.TotalExpense)}";
+        _today.TooltipText = "Money in and money out so far today";
+    }
+
+    /// <summary>Whether the store is trading, and if not, why not.</summary>
+    public static string TradingText(Core.Customers.CustomerSystem customers, Simulation sim)
+    {
+        bool sunday = sim.Clock.DayOfWeek == System.DayOfWeek.Sunday;
+        return customers.Status switch
+        {
+            Core.Customers.TradingStatus.Open => "Open",
+            Core.Customers.TradingStatus.NoCheckout => "No customers: build a checkout",
+            Core.Customers.TradingStatus.NoWayIn => "No customers: no way in from the edge of the plot",
+            Core.Customers.TradingStatus.NothingOnShelves => "No customers: the shelves are empty",
+            _ => customers.Customers.Count > 0 ? "Closed (last customers leaving)" : $"Closed until {CustomersWindow.Clock(sunday ? customers.SundayOpensAt : customers.OpensAt)}",
+        };
     }
 
     // ---- hint bar ----

@@ -522,6 +522,24 @@ public sealed class StoreStock
         return taken;
     }
 
+    /// <summary>
+    /// Takes back goods a customer walked away from. Ambient goods go back into stock; chilled and frozen
+    /// goods have been out of the cold chain and are written off.
+    /// </summary>
+    public void ReturnFromCustomer(int product, int qty)
+    {
+        if (qty <= 0) return;
+        ProductDef p = _catalog[product];
+        if (p.Storage != TemperatureClass.Ambient)
+        {
+            WastedUnits += qty;
+            _finance.RecordWaste(qty * _costPrice[product]);
+            return;
+        }
+
+        Receive(product, qty, _clock.Day + Math.Max(1, p.ShelfLifeDays / 2));
+    }
+
     /// <summary>Throws away everything that went out of date before today. Returns the units wasted.</summary>
     public int RemoveExpired(int today)
     {

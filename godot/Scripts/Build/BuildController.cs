@@ -17,6 +17,7 @@ public partial class BuildController : Node
 {
     private BuildTool _tool = null!;
     private Vector2 _lastScreen;
+    private Vector2 _pressScreen;
 
     public Simulation Sim { get; private set; } = null!;
     public AssetRegistry Assets { get; private set; } = null!;
@@ -39,6 +40,9 @@ public partial class BuildController : Node
     public ObjectGroup? Clipboard { get; set; }
 
     public event Action? ToolChanged;
+
+    /// <summary>A plain click (no drag) with the Select tool that selected nothing: the screen position.</summary>
+    public event Action<Vector2>? EmptyClick;
 
     /// <summary>A message for the hint bar: text and whether it is an error. Empty text clears it.</summary>
     public event Action<string, bool>? MessageChanged;
@@ -118,8 +122,16 @@ public partial class BuildController : Node
             case InputEventMouseButton { ButtonIndex: MouseButton.Left } button:
                 _lastScreen = button.Position;
                 AddToSelection = button.ShiftPressed || button.CtrlPressed;
-                if (button.Pressed) _tool.PrimaryPressed(Camera.GroundPoint(button.Position), button.Position);
-                else _tool.PrimaryReleased(Camera.GroundPoint(button.Position), button.Position);
+                if (button.Pressed)
+                {
+                    _pressScreen = button.Position;
+                    _tool.PrimaryPressed(Camera.GroundPoint(button.Position), button.Position);
+                }
+                else
+                {
+                    _tool.PrimaryReleased(Camera.GroundPoint(button.Position), button.Position);
+                    if (_tool is SelectTool { Selection.Count: 0 } && _pressScreen.DistanceTo(button.Position) < 5f) EmptyClick?.Invoke(button.Position);
+                }
                 GetViewport().SetInputAsHandled();
                 break;
 

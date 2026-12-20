@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using Godot;
@@ -178,6 +179,7 @@ public partial class SmokeTest : Node
         b = game.Sim.Building;
 
         await ProductChecks();
+        await CustomerChecks();
 
         // --- views ---
         await Frames(4);
@@ -255,6 +257,84 @@ public partial class SmokeTest : Node
         int n = 0;
         foreach (int id in sim.Stock.Fixtures.Keys) n += _main.Products.DrawnBoxes(id);
         return n;
+    }
+
+    /// <summary>Milestone 4: customers arrive, shop from the real shelves, queue, pay and leave.</summary>
+    private async Task CustomerChecks()
+    {
+        Simulation sim = GameRoot.Instance.Sim;
+        var customers = sim.Customers;
+        Check(customers.Lanes.Count == 4, $"the store has {customers.Lanes.Count} checkouts");
+        Check(sim.Clock.Hour < 7 && customers.Customers.Count == 0, $"before 07:00 the store is empty (it is {sim.Clock.TimeText})");
+        sim.AdvanceMinutes(30);
+        Check(customers.Status == Core.Customers.TradingStatus.Closed, "and it is closed");
+
+        int unitsBefore = ShelfTotal(sim);
+        long balanceBefore = sim.Finance.Balance;
+        sim.AdvanceMinutes(150);   // to about 09:05
+        Check(customers.Status == Core.Customers.TradingStatus.Open, $"the store is trading (status {customers.Status})");
+        Check(customers.Today.Entered > 20 && customers.Customers.Count > 5, $"{customers.Today.Entered} customers have come in and {customers.Customers.Count} are in the store");
+        Check(ShelfTotal(sim) < unitsBefore, "customers have taken products off the shelves");
+
+        // Watch them move with the clock running at 4x.
+        Core.Customers.Customer watched = customers.Customers[customers.Customers.Count / 2];
+        var start = new Vector2(watched.X, watched.Z);
+        await ClickButton("4×");
+        await Frames(40);
+        await ClickButton("Pause");
+        bool moved = !customers.Customers.Contains(watched) || start.DistanceTo(new Vector2(watched.X, watched.Z)) > 0.2f || watched.State != Core.Customers.CustomerState.Shopping;
+        Check(moved, "customers move while the clock runs");
+        Check(customers.Today.Served > 0 && sim.Finance.Balance > balanceBefore, $"{customers.Today.Served} customers have paid; takings {Core.Economy.Finance.Format(sim.Finance.Today.Income[(int)Core.Economy.LedgerCategory.Sales])}");
+
+        // Every customer stands somewhere a person can stand.
+        int misplaced = 0;
+        foreach (Core.Customers.Customer c in customers.Customers)
+            if (c.State is Core.Customers.CustomerState.Shopping or Core.Customers.CustomerState.Leaving && !sim.Nav.IsWalkable(Core.Navigation.NavCell.At(c.X, c.Z))) misplaced++;
+        Check(misplaced == 0, $"{misplaced} customers are standing inside something");
+
+        // Click one of them: the card opens.
+        _main.Build.SetTool(new SelectTool());
+        Core.Customers.Customer? target = null;
+        foreach (Core.Customers.Customer c in customers.Customers)
+        {
+            Vector2 at = ScreenOf(Views.CustomerView.PositionOf(c) + new Vector3(0, 0.8f, 0));
+            if (at.X < 260 || at.X > 1150 || at.Y < 110 || at.Y > 840) continue;
+            if (_main.Objects.Pick(_main.CameraRig.Camera.ProjectRayOrigin(at), _main.CameraRig.Camera.ProjectRayNormal(at)) is not null) continue;
+            target = c;
+            break;
+        }
+
+        Check(target is not null, "found a customer in clear view to click on");
+        if (target is not null)
+        {
+            Vector2 at = ScreenOf(Views.CustomerView.PositionOf(target) + new Vector3(0, 0.8f, 0));
+            await MouseMove(at);
+            await Mouse(at, MouseButton.Left, true);
+            await Mouse(at, MouseButton.Left, false);
+            await Frames(2);
+            Check(_main.UI.CustomerCard.Customer is not null, "clicking a customer opens their card");
+        }
+
+        _main.CameraRig.Zoom(0.5f);
+        await Frames(50);
+        if (_screenshotDir is not null) await Screenshot("9_customers");
+        _main.CameraRig.Zoom(2f);
+        await Frames(50);
+
+        await ClickButton("Customers");
+        await Frames(30);
+        Check(_main.UI.Customers.Visible, "the Customers button opens the customers screen");
+        if (_screenshotDir is not null) await Screenshot("9_customers_screen");
+        await ClickButton("Close");
+        _main.UI.CustomerCard.Close();
+
+        // The rest of the morning, then the books must balance.
+        sim.AdvanceMinutes(180);
+        var ledger = sim.Finance.Today;
+        Check(ledger.Transactions == customers.Today.Served && ledger.Transactions > 30, $"{ledger.Transactions} transactions by midday");
+        Check(customers.Today.Entered == customers.Today.Departed + customers.Customers.Count, "everyone who came in has left or is still inside");
+        Check(customers.Thoughts.Count > 0, "customers have had something to say");
+        await Frames(3);
     }
 
     /// <summary>Milestone 3: the catalogue, planning shelves, ordering, restocking, prices and the clock.</summary>

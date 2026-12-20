@@ -26,6 +26,7 @@ public partial class Main : Node3D
     public ObjectView Objects { get; private set; } = null!;
     public ZoneView Zones { get; private set; } = null!;
     public ProductView Products { get; private set; } = null!;
+    public CustomerView Customers { get; private set; } = null!;
     public ThumbnailRenderer Thumbnails { get; private set; } = null!;
     public PreviewLayer Preview { get; private set; } = null!;
     public BuildController Build { get; private set; } = null!;
@@ -56,6 +57,7 @@ public partial class Main : Node3D
         Objects = new ObjectView { Name = "Objects" };
         Zones = new ZoneView { Name = "Zones" };
         Products = new ProductView { Name = "Products" };
+        Customers = new CustomerView { Name = "Customers" };
         Thumbnails = new ThumbnailRenderer { Name = "Thumbnails" };
         Preview = new PreviewLayer { Name = "Preview" };
         Build = new BuildController { Name = "BuildController" };
@@ -67,6 +69,7 @@ public partial class Main : Node3D
         AddChild(Objects);
         AddChild(Zones);
         AddChild(Products);
+        AddChild(Customers);
         AddChild(Thumbnails);
         AddChild(Preview);
         AddChild(Build);
@@ -92,6 +95,7 @@ public partial class Main : Node3D
         Objects.Bind(sim, game.Assets);
         Zones.Bind(sim, CameraRig);
         Products.Bind(sim, game.Assets, Objects);
+        Customers.Bind(sim);
         Build.Bind(sim);
         CameraRig.FramePlot(sim.Building.WidthTiles, sim.Building.DepthTiles);
         UI.BindSimulation(sim);
@@ -99,7 +103,8 @@ public partial class Main : Node3D
 
     public override void _Process(double delta)
     {
-        GameRoot.Instance.Sim.Tick(delta);
+        // A long hitch must not turn into a leap of game time.
+        GameRoot.Instance.Sim.Tick(System.Math.Min(delta, 0.1));
 
         // Shadows must reach everything the camera can see, however far back it is.
         _sun.DirectionalShadowMaxDistance = CameraRig.Camera.Position.Z + CameraRig.Camera.Size * 1.2f;
