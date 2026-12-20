@@ -16,4 +16,4 @@ jobs:
       - name: Build (warnings are errors)
         run: dotnet build godot/SupermarketTycoon.sln --configuration Debug
       - name: Unit tests
-        run: dotnet test godot/SupermarketTycoon.sln --configuration Debug --no-build
+        run: dotnet test src/SupermarketTycoon.Core.Tests --configuration Debug

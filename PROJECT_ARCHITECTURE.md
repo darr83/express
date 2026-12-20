@@ -147,7 +147,7 @@ SupermarketTycoon/                      ← repository root
 │  │  └─ Persistence/   (SaveSystem, SaveDto/, Migrations/)
 │  └─ SupermarketTycoon.Core.Tests/
 ├─ godot/                               ← Godot project (project.godot lives here)
-│  ├─ project.godot  SupermarketTycoon.csproj  SupermarketTycoon.sln   ← open this solution; it includes Core and the tests
+│  ├─ project.godot  SupermarketTycoon.csproj  SupermarketTycoon.sln   ← the game and Core (tests are built separately)
 │  ├─ Scripts/
 │  │  ├─ Bridge/        (GameRoot, SimulationHost, CoordinateMapper, EventDispatcher)
 │  │  ├─ Camera/        (IsometricCameraRig, CameraInput, CutawayController)
@@ -670,5 +670,5 @@ Gzip-compressed JSON: `formatVersion`, `meta` (name, time, counts) and `building
 
 ### Testing
 
-* `dotnet test godot/SupermarketTycoon.sln`: 35 unit tests on the Core library.
+* `dotnet test src/SupermarketTycoon.Core.Tests`: 35 unit tests on the Core library.
 * `godot --path godot -- --smoke-test [--screenshots=<folder>]`: runs the real game, drives it with mouse and keyboard events and through the tools, saves, reloads, and exits 0 or 1.

@@ -62,6 +62,6 @@ None known.
 ## How to test
 
 ```
-dotnet test godot/SupermarketTycoon.sln
+dotnet test src/SupermarketTycoon.Core.Tests
 godot --path godot -- --smoke-test --screenshots=screenshots
 ```
