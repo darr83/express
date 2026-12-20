@@ -141,7 +141,7 @@ public partial class BuildMenu : Control
                 for (int i = 0; i < _assets.Core.FloorMaterials.Count; i++)
                 {
                     int index = i;
-                    AddItem(_assets.Core.FloorMaterials[i].DisplayName, _assets.Core.FloorMaterials[i].Outdoor ? "outdoor" : "indoor", _assets.FloorColor(i), () => new FloorTool(index));
+                    AddItem(_assets.Core.FloorMaterials[i].DisplayName, $"{(_assets.Core.FloorMaterials[i].Outdoor ? "outdoor" : "indoor")}  {Core.Economy.Finance.Format(_assets.Core.FloorMaterials[i].CostPencePerTile)}/m²", _assets.FloorColor(i), () => new FloorTool(index));
                 }
 
                 AddItem("Remove floor", "", null, () => new FloorTool(-1));
@@ -152,7 +152,7 @@ public partial class BuildMenu : Control
                 for (int i = 0; i < _assets.Core.WallMaterials.Count; i++)
                 {
                     int index = i;
-                    AddItem(_assets.Core.WallMaterials[i].DisplayName, $"{GridConstants.WallHeight:0.#} m high", _assets.WallColor(i), () => new WallTool(index));
+                    AddItem(_assets.Core.WallMaterials[i].DisplayName, $"{Core.Economy.Finance.Format(_assets.Core.WallMaterials[i].CostPencePerSegment)}/m", _assets.WallColor(i), () => new WallTool(index));
                 }
 
                 AddItem("Remove walls", "", null, () => new WallTool(-1));
@@ -201,7 +201,7 @@ public partial class BuildMenu : Control
                 {
                     int index = i;
                     OpeningDef def = _assets.Core.Openings[i];
-                    AddItem(def.DisplayName, $"{def.SpanTiles} m wide", null, () => new OpeningTool(index), _thumbnails.Get(_assets.Opening(i).Scene));
+                    AddItem(def.DisplayName, $"{def.SpanTiles} m  {Core.Economy.Finance.Format(def.CostPence)}", null, () => new OpeningTool(index), _thumbnails.Get(_assets.Opening(i).Scene));
                 }
 
                 break;
@@ -215,7 +215,7 @@ public partial class BuildMenu : Control
                     if (def.Category != category) continue;
                     int index = i;
                     string size = $"{def.WidthCells * GridConstants.CellSize:0.##} × {def.DepthCells * GridConstants.CellSize:0.##} m";
-                    AddItem(def.DisplayName, size, null, () => new ObjectTool(index), _thumbnails.Get(_assets.Equipment(i).Scene));
+                    AddItem(def.DisplayName, $"{size}  {Core.Economy.Finance.Format(def.CostPence)}", null, () => new ObjectTool(index), _thumbnails.Get(_assets.Equipment(i).Scene));
                 }
 
                 break;

@@ -293,7 +293,7 @@ public partial class ProductsWindow : PanelContainer
 
         long cost = _sim.Stock.OrderCost(_product, cases);
         StockResult r = _sim.Stock.OrderCases(_product, cases);
-        if (r.Ok) Say($"Bought {cases} {(cases == 1 ? "case" : "cases")} of {_sim.Stock.Catalog[_product].DisplayName} for {Finance.FormatPrice(cost)}", false);
+        if (r.Ok) Say($"Ordered {cases} {(cases == 1 ? "case" : "cases")} of {_sim.Stock.Catalog[_product].DisplayName} for {Finance.FormatPrice(cost)}{Arrival(_product)}", false);
         else Say(r.Message, true);
     }
 
@@ -303,12 +303,21 @@ public partial class ProductsWindow : PanelContainer
         Say(Describe(cases, cost, problem), cases == 0 && problem != StockError.None);
     }
 
+    /// <summary>Who is bringing an order just placed, and when.</summary>
+    private string Arrival(int product)
+    {
+        MarketSystem m = _sim.Market;
+        if (m.InstantDeliveries) return "";
+        SupplierDef supplier = SupplierDef.All[m.EffectiveSupplier(_sim.Stock.Catalog[product].Department)];
+        return $", from {supplier.Name} ({supplier.LeadText.ToLowerInvariant()})";
+    }
+
     /// <summary>One sentence for the result of an order-to-fill, shared with the shelf panel.</summary>
     public static string Describe(int cases, long cost, StockError problem)
     {
-        string text = cases > 0 ? $"Bought {cases} {(cases == 1 ? "case" : "cases")} for {Finance.FormatPrice(cost)}." : "Nothing was ordered.";
+        string text = cases > 0 ? $"Ordered {cases} {(cases == 1 ? "case" : "cases")} for {Finance.FormatPrice(cost)}. See Market, Deliveries for when they arrive." : "Nothing was ordered.";
         if (problem != StockError.None) text += $" Some could not be ordered: {new StockResult(problem).Message.ToLowerInvariant()}.";
-        else if (cases == 0) text += " The shelves and warehouse already hold enough.";
+        else if (cases == 0) text += " The shelves, the warehouse and what is on order already cover it.";
         return text;
     }
 

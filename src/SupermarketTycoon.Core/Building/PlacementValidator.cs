@@ -19,6 +19,7 @@ public enum PlacementError
     ObjectNeedsThisFloor,
     NothingToDo,
     UnknownItem,
+    NotEnoughMoney,
 }
 
 /// <summary>The outcome of a placement check or a construction command.</summary>
@@ -46,6 +47,7 @@ public readonly record struct PlacementResult(PlacementError Error)
         PlacementError.ObjectNeedsThisFloor => "Equipment is standing on this floor",
         PlacementError.NothingToDo => "Nothing to change here",
         PlacementError.UnknownItem => "That item no longer exists",
+        PlacementError.NotEnoughMoney => "Not enough money for this",
         _ => Error.ToString(),
     };
 }

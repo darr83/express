@@ -82,6 +82,9 @@ public partial class EquipmentDefinition : Resource
     /// <summary>Staff can take their break here.</summary>
     [Export] public bool StaffRest { get; set; }
 
+    /// <summary>True for the goods-in point, where deliveries are left.</summary>
+    [Export] public bool DeliveryPoint { get; set; }
+
     [ExportGroup("Storage")]
 
     /// <summary>Wholesale cases of back stock this equipment stores.</summary>
@@ -129,5 +132,6 @@ public partial class EquipmentDefinition : Resource
         PaymentMinutes = PaymentMinutes,
         MerchandisingBonus = MerchandisingBonus,
         StaffRest = StaffRest,
+        DeliveryPoint = DeliveryPoint,
     };
 }

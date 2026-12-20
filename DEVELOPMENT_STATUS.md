@@ -98,9 +98,30 @@ Last updated: 20 December 2026 · Current milestone: **4 (Customers) complete; M
 * The team, their shifts, morale and cleanliness are saved. Stock in a stacker's hands goes back to the warehouse on saving.
 * Tests: 77 unit tests; the play-through hires six people through the staff screen, sees the staffed tills open when the cashiers arrive, the shelves filled by hand and the wages in the ledger.
 
+**Milestone 6: Economy**
+
+* Nine suppliers, all invented: three general wholesalers (a dependable all-rounder, a dearer same-day cash and carry, a cheap but slow and unreliable discounter) and six specialists for dairy, produce, meat and fish, frozen, drinks and bulk ambient goods. Each has its own prices, delivery charge, minimum order, delivery time, reliability and freshness.
+* Market screen, Suppliers tab: choose the supplier for each department and see today's market price level and what you pay. A four-week contract (£200) takes 6% off a supplier's prices.
+* Orders are no longer instant. Everything ordered from one supplier on one day travels on one lorry, which arrives the next morning (or in three hours, or in two or three days, depending on the supplier). A delivery charge is paid per lorry and a small-order charge if the load is under the supplier's minimum.
+* Unreliable suppliers sometimes arrive a day late or deliver short; what is missing is refunded. Short-life food from a low-quality supplier arrives with less life left.
+* The lorry is drawn beside the plot while it unloads. Its cases appear at the goods-in point (a new item under External), or at the kerb if you have not placed one, and stay there until somebody puts them away.
+* Warehouse assistants (a new job to hire) meet the lorry and carry the delivery to the right kind of storage. With no warehouse assistant on shift, a shelf stacker with nothing to fill does it.
+* Wholesale prices move: every department's price level drifts day by day, inflation creeps up, and ten kinds of event change things: dairy shortage, poor harvest, fuel crisis, a supplier going into administration, an inflation jump, extreme weather, the Christmas rush, a heatwave, a product recall and a hauliers' strike. Events raise costs, change footfall, double delivery charges, delay lorries, close a supplier (its pending orders are refunded) or pull a product from your shelves with a refund.
+* Events and news tab, and a news line at the bottom of the screen when something happens or a delivery arrives.
+* Five competitors (ValueMart, FreshCo, MarketPlus, Budget Foods, Premium Grocers), each with a price level and quality, who run week-long price-cutting campaigns. Your prices against theirs set your share of local shoppers and raise or lower footfall.
+* Construction now costs money: floors by the square metre, walls by the metre, doors, windows and equipment at their listed prices, all shown in the build menu. Building is refused if you cannot afford it. Undo refunds in full; removing something later sells it for half. Extra land costs £40 a square metre.
+* Daily bills at midnight: ground rent on the plot, business rates on the indoor floor area, gas, electricity and water (more with refrigeration and tills) and insurance on the value of the building.
+* Bank loans: four sizes from £10,000 to £100,000, repaid a little every midnight with interest, repayable early, up to £250,000 in all.
+* Overdraft and bankruptcy: the bank allows £20,000 overdrawn. Seven midnights beyond that and it calls in the debt; you may start again or carry on in sandbox mode with the debts written off.
+* Finance screen: profit and loss (sales, cost of the goods sold, gross profit, every running cost, net profit) and cash flow for today, yesterday, the last 7 and the last 28 days; a balance sheet (cash, stock, building and equipment, loans, net worth); the daily bills; and the loans.
+* The top bar shows today's sales and profit. A new game starts with £250,000.
+* Sandbox option on the Market screen: instant deliveries.
+* Save format version 4 adds suppliers, contracts, deliveries on the way, goods at the delivery point, events, news, competitors and loans. Older saves still load.
+* Tests: 91 unit tests; the play-through pays for the store it builds, orders from two suppliers, watches the same-day lorry arrive and the warehouse assistant put the load away, takes a loan, and sees the bills arrive at midnight.
+
 ## In progress
 
-Nothing. Milestone 6 (Economy) is next.
+Nothing. Milestone 7 (Advanced systems) is next.
 
 ## Outstanding bugs
 
@@ -108,29 +129,32 @@ None known.
 
 ## Known limitations
 
-* Automated testing runs on Linux with a software renderer. Each milestone is play-tested on Windows by Darren; Milestones 3 to 5 have not had that play-test yet.
+* Automated testing runs on Linux with a software renderer. Each milestone is play-tested on Windows by Darren; Milestones 3 to 6 have not had that play-test yet.
 * All models are generated placeholders: correct size and proportions, flat colours, no textures. Hand-modelled art replaces them file by file.
 * Floors and walls are flat colours rather than textured materials.
 * Single-storey only.
 * Multi-select and copy and paste cover equipment only. To copy floors, walls, doors and windows as well, save a blueprint.
 * The blueprint preview shows the outline, walls and equipment but only checks the plot edge and existing equipment; any other clash is reported when you click.
 * A new store has no staff. Until you hire a cashier only self-service checkouts work, and until you hire a shelf stacker nothing moves from the warehouse to the shelves.
-* Eight staff roles (warehouse, bakery, butcher, fishmonger, deli, security, maintenance, driver) cannot be hired yet; each arrives with its system in Milestones 6 and 7. Holidays and promotions to a higher grade come in Milestone 7.
+* Seven staff roles (bakery, butcher, fishmonger, deli, security, maintenance, driver) cannot be hired yet; each arrives with its system in Milestone 7. Holidays and promotions to a higher grade come in Milestone 7.
 * Staff cannot be clicked on the shop floor yet; everything about them is on the staff screen. They are placeholder figures like customers.
 * Customers walk through one another, and several can stand on the same spot at a shelf (they are drawn slightly apart). Proper personal space comes with the performance and polish work.
 * Customers go anywhere a door leads, including the stock room if there are stocked shelves in it. Zones will restrict them in the polish milestone.
 * Customers who are in the store when you save are not in the save; their baskets go back into stock. Loading starts with an empty shop floor.
 * Customers are plain placeholder figures with no animation, trolleys or baskets beyond a coloured box. Loyalty, complaints, age checks at self-service and scan-as-you-shop come in later milestones.
 * Opening hours are fixed for now. Changing them, and the Sunday trading toggle, come with the calendar in Milestone 7.
-* Deliveries are instant and there is one unnamed wholesaler. Suppliers, delivery times, vehicles and changing wholesale prices arrive in Milestone 6.
-* Construction is still free. Building and equipment costs are charged from Milestone 6.
+* The lorry appears and leaves without driving in, and goods wait at the delivery point without spoiling. Chilled goods left outside will matter once maintenance and temperature are simulated in Milestone 7.
+* Suppliers and events are defined in code (`Economy/Market.cs`), not yet in data files.
+* Competitors are a price level and a quality rating; they have no stores on a map.
+* Repainting a wall face or changing a floor finish charges only the difference in price. Zones and blueprints of things you cannot afford are refused whole.
+* Promotions, loyalty cards, marketing and research are not in yet (Milestone 7).
 * Product packs are plain coloured boxes with placeholder colours. Eye-level and end-of-aisle sales effects, promotions and the pricing analysis screen come with customers and the economy.
 * Moving a shelf unit keeps its stock on it. Deleting one returns the stock to the warehouse even if storage is full.
 * Zones are labels for now. They start to matter with customers and staff (who may go where) in Milestones 4 and 5.
 * The wall above a door or below a window takes the finish of the side facing the camera.
 * The clipboard is kept only while the game is running.
 * Every new game starts on a 48 × 32 m plot, which can then be expanded. A choice of starting plot arrives with the sandbox settings.
-* Expanding the plot cannot be undone and clears the undo history. Land costs nothing until money arrives in Milestone 6.
+* Expanding the plot cannot be undone and clears the undo history.
 * Bakery ovens, counters, checkouts and the staff and customer facilities can be placed but do nothing yet. Each becomes functional in the milestone that needs it.
 * A partition between two indoor rooms is centred on its grid line, so it takes 6 cm from each room.
 * Saves made before the equipment was resized (20 December) lose their equipment on loading, because the item ids changed.
@@ -142,7 +166,7 @@ None known.
 
 ## Next development milestone
 
-**Milestone 6: Economy.** Named suppliers with their own prices, delivery times and reliability; deliveries that arrive on a vehicle and are unloaded; a market whose prices move with events; competitors; loans; and construction that costs money.
+**Milestone 7: Advanced systems.** The calendar with editable opening hours and Sunday trading; promotions and loyalty; the in-store bakery and the serve-over counters with their staff; security and theft; maintenance and breakdowns; marketing and research.
 
 ## How to run
 

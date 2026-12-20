@@ -48,7 +48,7 @@ public sealed record RoleInfo(StaffRole Role, string Name, string Does, int Mark
         new RoleInfo(StaffRole.ShelfStacker, "Shelf stacker", "Carries stock from the warehouse and fills the shelves.", 1210, true),
         new RoleInfo(StaffRole.Cleaner, "Cleaner", "Keeps the store clean. A dirty store loses customers' goodwill.", 1200, true),
         new RoleInfo(StaffRole.Manager, "Manager", "Everyone on shift works faster and is happier with a manager in.", 1850, true),
-        new RoleInfo(StaffRole.WarehouseAssistant, "Warehouse assistant", "Unloads and checks deliveries.", 1230, false),
+        new RoleInfo(StaffRole.WarehouseAssistant, "Warehouse assistant", "Takes deliveries off the lorry and puts them away in the warehouse.", 1230, true),
         new RoleInfo(StaffRole.Baker, "Baker", "Bakes bread and pastries in the in-store bakery.", 1320, false),
         new RoleInfo(StaffRole.Butcher, "Butcher", "Prepares and serves at the meat counter.", 1380, false),
         new RoleInfo(StaffRole.Fishmonger, "Fishmonger", "Prepares and serves at the fish counter.", 1380, false),
@@ -96,6 +96,7 @@ public sealed class Employee
     internal double Timer;
     internal double WorkedSinceBreak;
     internal StackerJob? Job;
+    internal HaulJob? Haul;
     internal double IdleTime;
     internal int SickRollDay = -1;
 
@@ -141,12 +142,31 @@ public sealed class Employee
     public int TrainingUntilDay { get; internal set; } = -1;
 
     /// <summary>Units being carried to a shelf.</summary>
-    public int CarriedUnits => Job?.Units ?? 0;
+    public int CarriedUnits => (Job?.Units ?? 0) + (Haul?.Units ?? 0);
 
     /// <summary>What they are doing, in plain words.</summary>
     public string Activity { get; internal set; } = "Off duty";
 
     public bool WorksOn(DayOfWeek day) => day != DayOff1 && day != DayOff2;
+}
+
+/// <summary>One trip from the delivery point to warehouse storage.</summary>
+internal sealed class HaulJob
+{
+    public bool Loaded;
+    public NavCell Store;
+    public double Timer = -1;
+    public List<(int Product, LotList Lots)> Load = new();
+
+    public int Units
+    {
+        get
+        {
+            int n = 0;
+            foreach ((int _, LotList lots) in Load) n += lots.Total;
+            return n;
+        }
+    }
 }
 
 internal sealed class StackerJob
@@ -177,6 +197,9 @@ public sealed class StaffSystem
 {
     public const int CarryUnits = 120;
     public const double StackUnitsPerMinute = 30;
+    /// <summary>Units a roll cage holds on one trip from the delivery point.</summary>
+    public const int HaulUnits = 360;
+    public const double PutAwayUnitsPerMinute = 90;
     public const double BreakAfterHours = 4;
     public const double BreakMinutes = 30;
     public const double WalkSpeed = 1.5;
@@ -226,6 +249,12 @@ public sealed class StaffSystem
         }
     }
 
+    /// <summary>The market, for the delivery lorry. Set by the simulation.</summary>
+    public MarketSystem? Market { get; set; }
+
+    /// <summary>Units put away from deliveries since the day began.</summary>
+    public int PutAwayUnitsToday { get; private set; }
+
     /// <summary>Units the shelf stackers have put on the shelves since the day began.</summary>
     public int StackedUnitsToday { get; private set; }
 
@@ -260,6 +289,7 @@ public sealed class StaffSystem
     internal void StartDay()
     {
         StackedUnitsToday = 0;
+        PutAwayUnitsToday = 0;
         RefreshApplicants();
         foreach (Employee e in _employees)
         {
@@ -571,7 +601,16 @@ public sealed class StaffSystem
                 WorkTill(e, minutes);
                 break;
             case StaffRole.ShelfStacker:
-                WorkShelves(e, minutes);
+                if (e.Haul is not null) WorkGoodsIn(e, minutes);
+                else WorkShelves(e, minutes);
+                break;
+            case StaffRole.WarehouseAssistant:
+                if (!WorkGoodsIn(e, minutes))
+                {
+                    e.Activity = "Waiting for the next delivery";
+                    Wander(e, minutes);
+                }
+
                 break;
             case StaffRole.Cleaner:
                 WorkCleaning(e, minutes);
@@ -590,7 +629,7 @@ public sealed class StaffSystem
             return false;
         }
 
-        return e.Job is null || !e.Job.Loaded;
+        return (e.Job is null || !e.Job.Loaded) && (e.Haul is null || !e.Haul.Loaded);
     }
 
     private void SetOffDuty(Employee e)
@@ -622,6 +661,13 @@ public sealed class StaffSystem
 
             _claimed.Remove((e.Job.ObjectId, e.Job.Back));
             e.Job = null;
+        }
+
+        if (e.Haul is not null)
+        {
+            foreach ((int product, LotList lots) in e.Haul.Load)
+                if (lots.Total > 0) _stock.ReturnGoodsIn(product, lots);
+            e.Haul = null;
         }
     }
 
@@ -792,6 +838,14 @@ public sealed class StaffSystem
             }
 
             e.Job = FindJob(e);
+            if (e.Job is null && _stock.TotalGoodsInUnits > 0 && !WarehouseStaffWorking())
+            {
+                // With no warehouse assistant in, a stacker with nothing to fill fetches the delivery.
+                e.Haul = new HaulJob();
+                e.HasTarget = false;
+                return;
+            }
+
             if (e.Job is null)
             {
                 e.Activity = "Nothing to restock";
@@ -869,6 +923,133 @@ public sealed class StaffSystem
         _claimed.Remove((job.ObjectId, job.Back));
         e.Job = null;
         e.Timer = 0;
+    }
+
+    // ------------------------------------------------------------------------------------------------
+    // Deliveries
+    // ------------------------------------------------------------------------------------------------
+
+    private bool WarehouseStaffWorking()
+    {
+        foreach (Employee e in _employees)
+            if (e.Role == StaffRole.WarehouseAssistant && e.State == StaffState.Working) return true;
+        return false;
+    }
+
+    /// <summary>The goods-in point, if one has been placed.</summary>
+    public PlacedObject? DeliveryPoint
+    {
+        get
+        {
+            PlacedObject? best = null;
+            foreach (PlacedObject o in _building.Objects.Values)
+                if (_building.DefOf(o).DeliveryPoint && (best is null || o.Id < best.Id)) best = o;
+            return best;
+        }
+    }
+
+    /// <summary>Where deliveries are left: beside the goods-in point, or at the kerb if there is none.</summary>
+    public NavCell? DeliveryCell
+    {
+        get
+        {
+            PlacedObject? point = DeliveryPoint;
+            if (point is not null && AnyNeighbour(point) is { } beside) return beside;
+            return _customers.StreetCell;
+        }
+    }
+
+    /// <summary>Fetches a cage of goods from the delivery point and puts it away. False when there is nothing to do.</summary>
+    private bool WorkGoodsIn(Employee e, double minutes)
+    {
+        if (e.Haul is null)
+        {
+            if (_stock.TotalGoodsInUnits == 0) return false;
+            e.Haul = new HaulJob();
+            e.HasTarget = false;
+        }
+
+        HaulJob haul = e.Haul;
+        if (!haul.Loaded)
+        {
+            NavCell? point = DeliveryCell;
+            if (point is null || _stock.TotalGoodsInUnits == 0)
+            {
+                e.Haul = null;
+                return false;
+            }
+
+            e.Activity = "Going to meet the delivery";
+            WalkResult r = Walk(e, point.Value, minutes);
+            if (r == WalkResult.Stuck)
+            {
+                e.Activity = "Cannot reach the delivery point";
+                e.Haul = null;
+                e.Timer = 2;
+                return true;
+            }
+
+            if (r != WalkResult.Arrived) return true;
+            TemperatureClass? kind = _stock.NextGoodsInClass();
+            NavCell? store = kind is null ? null : StorageCellFor(e, kind.Value);
+            if (store is null)
+            {
+                e.Activity = "There is nowhere to put the delivery";
+                e.Haul = null;
+                e.Timer = 2;
+                return true;
+            }
+
+            haul.Load = _stock.TakeGoodsIn(HaulUnits, kind);
+            haul.Store = store.Value;
+            haul.Loaded = true;
+            return true;
+        }
+
+        if (haul.Timer < 0)
+        {
+            e.Activity = $"Taking {haul.Units} units to the warehouse";
+            WalkResult r = Walk(e, haul.Store, minutes);
+            if (r == WalkResult.Stuck)
+            {
+                ReleaseWork(e);
+                e.Timer = 2;
+                return true;
+            }
+
+            if (r == WalkResult.Arrived) haul.Timer = haul.Units / (PutAwayUnitsPerMinute * SpeedFactor(e));
+            return true;
+        }
+
+        e.Activity = "Putting a delivery away";
+        haul.Timer -= minutes;
+        if (haul.Timer > 0) return true;
+        PutAwayUnitsToday += haul.Units;
+        foreach ((int product, LotList lots) in haul.Load) _stock.PutAway(product, lots);
+        e.Haul = null;
+        return true;
+    }
+
+    private NavCell? StorageCellFor(Employee e, TemperatureClass wanted)
+    {
+        NavCell? best = null;
+        float bestDistance = float.MaxValue;
+        foreach (PlacedObject o in _building.Objects.Values)
+        {
+            EquipmentDef def = _building.DefOf(o);
+            if (def.StorageCases <= 0 || def.Temperature != wanted) continue;
+            NavCell? cell = _customers.AccessCell(o.Id, back: false) ?? AnyNeighbour(o);
+            if (cell is null) continue;
+            FlowField? field = _nav.FieldTo(cell.Value);
+            if (field is null || !field.Reaches(NavCell.At(e.X, e.Z))) continue;
+            (float cx, float cz) = cell.Value.Centre;
+            float d = MathF.Abs(cx - e.X) + MathF.Abs(cz - e.Z);
+            if (d >= bestDistance) continue;
+            bestDistance = d;
+            best = cell;
+        }
+
+        return best;
     }
 
     private void FaceObject(Employee e, int objectId)

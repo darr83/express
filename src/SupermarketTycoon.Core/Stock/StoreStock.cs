@@ -113,6 +113,8 @@ public sealed class StoreStock
     private readonly int[] _shelfUnits;       // per product: units on all shelves
     private readonly int[] _shelfCapacity;    // per product: capacity of all its facings
     private readonly long[] _costPrice;       // per product: current wholesale cost
+    private readonly int[] _onOrder;          // per product: units paid for and not yet delivered
+    private readonly LotList[] _goodsIn;      // per product: delivered, waiting at the delivery point to be put away
 
     public StoreStock(BuildingModel building, ProductCatalog catalog, GameClock clock, Finance finance)
     {
@@ -125,9 +127,12 @@ public sealed class StoreStock
         _shelfUnits = new int[catalog.Count];
         _shelfCapacity = new int[catalog.Count];
         _costPrice = new long[catalog.Count];
+        _onOrder = new int[catalog.Count];
+        _goodsIn = new LotList[catalog.Count];
         for (int i = 0; i < catalog.Count; i++)
         {
             _warehouse[i] = new LotList();
+            _goodsIn[i] = new LotList();
             _retailPrice[i] = catalog[i].RrpPence;
             _costPrice[i] = catalog[i].BaseCostPence;
         }
@@ -363,7 +368,7 @@ public sealed class StoreStock
     }
 
     /// <summary>
-    /// Cases of storage in use for a temperature class. Part cases are packed together, so 6 loose units
+    /// Cases of storage in use or spoken for (on order, or waiting at the delivery point). Part cases are packed together, so 6 loose units
     /// of one product and 6 of another (both in cases of 12) take one case of space between them.
     /// </summary>
     public int StorageUsedCases(TemperatureClass storage)
@@ -371,7 +376,7 @@ public sealed class StoreStock
         double cases = 0;
         for (int i = 0; i < _warehouse.Length; i++)
         {
-            int units = _warehouse[i].Total;
+            int units = _warehouse[i].Total + _onOrder[i] + _goodsIn[i].Total;
             if (units == 0 || _catalog[i].Storage != storage) continue;
             cases += (double)units / _catalog[i].CaseSize;
         }
@@ -391,23 +396,160 @@ public sealed class StoreStock
     }
 
     /// <summary>
-    /// Buys whole cases at today's wholesale cost and puts them straight into the warehouse. (Suppliers,
-    /// delivery times and vehicles replace the instant arrival in the economy milestone.)
+    /// Where a paid-for order goes: the market books it onto a supplier's delivery. Null means stock arrives
+    /// in the warehouse at once (the sandbox option, and tests of the stock rules on their own).
+    /// Arguments: product, cases, pence paid.
     /// </summary>
+    public Action<int, int, long>? OrderRoute { get; set; }
+
+    /// <summary>Buys whole cases at today's wholesale cost. They arrive with the supplier's next delivery.</summary>
     public StockResult OrderCases(int product, int cases)
     {
         if (cases <= 0) return StockError.NothingToDo;
         StockResult room = CanReceive(product, cases);
         if (!room.Ok) return room;
-        if (!_finance.TrySpend(LedgerCategory.StockPurchases, OrderCost(product, cases))) return StockError.NotEnoughMoney;
-        Receive(product, cases * _catalog[product].CaseSize, _clock.Day + _catalog[product].ShelfLifeDays);
+        long cost = OrderCost(product, cases);
+        if (!_finance.TrySpend(LedgerCategory.StockPurchases, cost)) return StockError.NotEnoughMoney;
+        int units = cases * _catalog[product].CaseSize;
+        if (OrderRoute is null)
+        {
+            Receive(product, units, _clock.Day + _catalog[product].ShelfLifeDays);
+        }
+        else
+        {
+            _onOrder[product] += units;
+            OrderRoute(product, cases, cost);
+            WarehouseChanged?.Invoke();
+        }
+
         return StockResult.Success;
     }
 
-    /// <summary>Whole cases needed so the product's shelf space can be filled, allowing for what is already in the store.</summary>
+    /// <summary>Units paid for and not yet delivered.</summary>
+    public int OnOrderUnits(int product) => _onOrder[product];
+
+    /// <summary>Units delivered and waiting at the delivery point to be put away.</summary>
+    public int GoodsInUnits(int product) => _goodsIn[product].Total;
+
+    public int TotalGoodsInUnits
+    {
+        get
+        {
+            int n = 0;
+            foreach (LotList l in _goodsIn) n += l.Total;
+            return n;
+        }
+    }
+
+    public int TotalOnOrderUnits
+    {
+        get
+        {
+            int n = 0;
+            foreach (int u in _onOrder) n += u;
+            return n;
+        }
+    }
+
+    /// <summary>A delivery has been unloaded: ordered units become goods waiting at the delivery point.</summary>
+    public void ArriveGoodsIn(int product, int units, int expiryDay)
+    {
+        _onOrder[product] = Math.Max(0, _onOrder[product] - units);
+        _goodsIn[product].Add(units, expiryDay);
+        WarehouseChanged?.Invoke();
+    }
+
+    /// <summary>Ordered units that will never come (a short delivery, a failed supplier).</summary>
+    public void CancelOnOrder(int product, int units)
+    {
+        _onOrder[product] = Math.Max(0, _onOrder[product] - units);
+        WarehouseChanged?.Invoke();
+    }
+
+    /// <summary>Picks up to <paramref name="maxUnits"/> of goods-in of one temperature class, oldest first, for putting away.</summary>
+    public List<(int Product, LotList Lots)> TakeGoodsIn(int maxUnits, TemperatureClass? only = null)
+    {
+        var load = new List<(int, LotList)>();
+        TemperatureClass? storage = only;
+        for (int i = 0; i < _goodsIn.Length && maxUnits > 0; i++)
+        {
+            if (_goodsIn[i].Total == 0) continue;
+            storage ??= _catalog[i].Storage;
+            if (_catalog[i].Storage != storage) continue;
+            var lots = new LotList();
+            _goodsIn[i].MoveTo(lots, Math.Min(maxUnits, _goodsIn[i].Total));
+            maxUnits -= lots.Total;
+            load.Add((i, lots));
+        }
+
+        if (load.Count > 0) WarehouseChanged?.Invoke();
+        return load;
+    }
+
+    /// <summary>The temperature class of the first goods waiting at the delivery point, chilled and frozen before ambient.</summary>
+    public TemperatureClass? NextGoodsInClass()
+    {
+        TemperatureClass? found = null;
+        for (int i = 0; i < _goodsIn.Length; i++)
+        {
+            if (_goodsIn[i].Total == 0) continue;
+            TemperatureClass c = _catalog[i].Storage;
+            if (c != TemperatureClass.Ambient) return c;
+            found = c;
+        }
+
+        return found;
+    }
+
+    /// <summary>Puts carried lots into the warehouse.</summary>
+    public void PutAway(int product, LotList lots)
+    {
+        foreach (StockLot lot in lots.Lots) _warehouse[product].Add(lot.Qty, lot.ExpiryDay);
+        WarehouseChanged?.Invoke();
+    }
+
+    /// <summary>Hands carried lots back to the delivery point (a hauler who went off shift mid-trip).</summary>
+    public void ReturnGoodsIn(int product, LotList lots)
+    {
+        foreach (StockLot lot in lots.Lots) _goodsIn[product].Add(lot.Qty, lot.ExpiryDay);
+        WarehouseChanged?.Invoke();
+    }
+
+    public LotList GoodsInLots(int product) => _goodsIn[product];
+
+    internal void RestoreOnOrder(int product, int units) => _onOrder[product] = units;
+
+    /// <summary>Removes every unit of a product from the store (a recall). Returns the units taken.</summary>
+    public int RemoveAllOf(int product)
+    {
+        int n = _warehouse[product].Total + _goodsIn[product].Total;
+        _warehouse[product].Clear();
+        _goodsIn[product].Clear();
+        foreach (FixtureStock fixture in _fixtures.Values)
+        {
+            int here = 0;
+            foreach (List<ShelfFacing> shelf in fixture.Shelves)
+                foreach (ShelfFacing f in shelf)
+                {
+                    if (f.Product != product) continue;
+                    here += f.Stock.Total;
+                    f.Stock.Clear();
+                }
+
+            if (here == 0) continue;
+            _shelfUnits[product] -= here;
+            n += here;
+            FixtureChanged?.Invoke(fixture.ObjectId);
+        }
+
+        if (n > 0) WarehouseChanged?.Invoke();
+        return n;
+    }
+
+    /// <summary>Whole cases needed so the product's shelf space can be filled, allowing for what is already in the store or on its way.</summary>
     public int CasesToFill(int product)
     {
-        int missing = _shelfCapacity[product] - _shelfUnits[product] - _warehouse[product].Total;
+        int missing = _shelfCapacity[product] - _shelfUnits[product] - _warehouse[product].Total - _onOrder[product] - _goodsIn[product].Total;
         int size = _catalog[product].CaseSize;
         return missing <= 0 ? 0 : (missing + size - 1) / size;
     }
@@ -587,7 +729,7 @@ public sealed class StoreStock
         long value = 0;
         for (int i = 0; i < _warehouse.Length; i++)
         {
-            int n = _warehouse[i].RemoveExpired(today);
+            int n = _warehouse[i].RemoveExpired(today) + _goodsIn[i].RemoveExpired(today);
             wasted += n;
             value += n * _costPrice[i];
         }
@@ -621,7 +763,7 @@ public sealed class StoreStock
     public long StockValue()
     {
         long value = 0;
-        for (int i = 0; i < _warehouse.Length; i++) value += (_warehouse[i].Total + _shelfUnits[i]) * _costPrice[i];
+        for (int i = 0; i < _warehouse.Length; i++) value += (_warehouse[i].Total + _shelfUnits[i] + _goodsIn[i].Total + _onOrder[i]) * _costPrice[i];
         return value;
     }
 
@@ -649,6 +791,8 @@ public sealed class StoreStock
         Array.Copy(previous._shelfUnits, _shelfUnits, _shelfUnits.Length);
         Array.Copy(previous._shelfCapacity, _shelfCapacity, _shelfCapacity.Length);
         Array.Copy(previous._warehouse, _warehouse, _warehouse.Length);
+        Array.Copy(previous._onOrder, _onOrder, _onOrder.Length);
+        Array.Copy(previous._goodsIn, _goodsIn, _goodsIn.Length);
         foreach ((int id, FixtureStock fixture) in previous._fixtures) _fixtures[id] = fixture;
         WastedUnits = previous.WastedUnits;
     }
