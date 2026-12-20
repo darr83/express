@@ -113,10 +113,10 @@ public partial class WallView : Node3D
             case WallViewMode.Down: return true;
         }
 
-        // Cutaway: lower the wall if the tile behind it, as seen from the camera, has a floor.
+        // Cutaway: lower the wall if the tile behind it, as seen from the camera, is indoors.
         (int sx, int sz) = _camera.ViewSigns;
         int sign = e.Axis == EdgeAxis.X ? sz : sx;
-        return b.HasFloor(sign > 0 ? e.PositiveTile : e.NegativeTile);
+        return b.HasIndoorFloor(sign > 0 ? e.PositiveTile : e.NegativeTile);
     }
 
     private void Rebuild(BuildingModel b)
@@ -131,7 +131,7 @@ public partial class WallView : Node3D
         {
             (EdgePos e, WallSegment w) = segments[i];
             float scale = IsLowered(b, e) ? StubHeight / GridConstants.WallHeight : 1f;
-            _multiMesh.SetInstanceTransform(i, CoordinateMapper.EdgeTransform(e, scale));
+            _multiMesh.SetInstanceTransform(i, WallGeometry.Transform(b, e, scale));
             _multiMesh.SetInstanceColor(i, _assets.WallColor(w.MaterialIndex).SrgbToLinear());
         }
 
@@ -141,7 +141,7 @@ public partial class WallView : Node3D
         {
             OpeningDefinition def = _assets.Opening(o.DefIndex);
             var node = def.Scene!.Instantiate<Node3D>();
-            node.Transform = CoordinateMapper.OpeningTransform(o.Start, def.SpanTiles, o.Flipped);
+            node.Transform = CoordinateMapper.OpeningTransform(o.Start, def.SpanTiles, o.Flipped, WallGeometry.LateralOffset(b, o.Start));
             _openingsRoot.AddChild(node);
 
             // The piece of wall above the door follows the wall: same finish, hidden when the wall is lowered.

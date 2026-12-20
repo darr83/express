@@ -54,24 +54,50 @@ public static class CoordinateMapper
     public static CellPos PositionCentredOn(EquipmentDef def, Rotation rotation, Vector3 world)
     {
         (int w, int d) = Footprints.Size(def, rotation);
-        return new CellPos(Mathf.RoundToInt(world.X / Cell - w * 0.5f), Mathf.RoundToInt(world.Z / Cell - d * 0.5f));
+        return SnapForPlacement(new CellPos(Mathf.RoundToInt(world.X / Cell - w * 0.5f), Mathf.RoundToInt(world.Z / Cell - d * 0.5f)));
     }
 
-    /// <summary>World transform for a wall segment model, whose origin is the middle of the edge.</summary>
-    public static Transform3D EdgeTransform(EdgePos e, float heightScale = 1f)
+    /// <summary>Rounds a cell position to the 0.5 m placement grid.</summary>
+    public static CellPos SnapForPlacement(CellPos c)
     {
-        Basis basis = e.Axis == EdgeAxis.X ? Basis.Identity : new Basis(Vector3.Up, Mathf.Pi * 0.5f);
-        basis = basis.Scaled(new Vector3(1f, heightScale, 1f));
-        Vector3 origin = e.Axis == EdgeAxis.X ? new Vector3(e.X + 0.5f, 0f, e.Z) : new Vector3(e.X, 0f, e.Z + 0.5f);
-        return new Transform3D(basis, origin);
+        const int n = GridConstants.PlacementSnapCells;
+        return new CellPos(Mathf.RoundToInt(c.X / (float)n) * n, Mathf.RoundToInt(c.Z / (float)n) * n);
+    }
+
+    /// <summary>
+    /// World transform for a wall segment model (1 m long, origin at the middle of the edge).
+    /// </summary>
+    /// <param name="heightScale">Vertical scale, used to lower walls in cutaway view.</param>
+    /// <param name="lateral">Sideways shift in metres, towards the positive side of the edge.</param>
+    /// <param name="extendStart">Extra length in metres at the low end of the edge, to close a corner.</param>
+    /// <param name="extendEnd">Extra length in metres at the high end of the edge.</param>
+    public static Transform3D EdgeTransform(EdgePos e, float heightScale = 1f, float lateral = 0f, float extendStart = 0f, float extendEnd = 0f)
+    {
+        float length = 1f + extendStart + extendEnd;
+        float along = 0.5f + (extendEnd - extendStart) * 0.5f;
+        if (e.Axis == EdgeAxis.X)
+        {
+            Basis basis = Basis.Identity.Scaled(new Vector3(length, heightScale, 1f));
+            return new Transform3D(basis, new Vector3(e.X + along, 0f, e.Z + lateral));
+        }
+        else
+        {
+            // Rotated a quarter turn: the model's length (local X) runs along world -Z, which makes no
+            // difference to a symmetrical wall segment.
+            Basis basis = new Basis(Vector3.Up, Mathf.Pi * 0.5f) * Basis.Identity.Scaled(new Vector3(length, heightScale, 1f));
+            return new Transform3D(basis, new Vector3(e.X + lateral, 0f, e.Z + along));
+        }
     }
 
     /// <summary>World transform for a door or window model, whose origin is the middle of its span.</summary>
-    public static Transform3D OpeningTransform(EdgePos start, int spanTiles, bool flipped)
+    /// <param name="lateral">Sideways shift in metres, towards the positive side of the wall line.</param>
+    public static Transform3D OpeningTransform(EdgePos start, int spanTiles, bool flipped, float lateral = 0f)
     {
         float half = spanTiles * 0.5f;
         float angle = (start.Axis == EdgeAxis.X ? 0f : Mathf.Pi * 0.5f) + (flipped ? Mathf.Pi : 0f);
-        Vector3 origin = start.Axis == EdgeAxis.X ? new Vector3(start.X + half, 0f, start.Z) : new Vector3(start.X, 0f, start.Z + half);
+        Vector3 origin = start.Axis == EdgeAxis.X
+            ? new Vector3(start.X + half, 0f, start.Z + lateral)
+            : new Vector3(start.X + lateral, 0f, start.Z + half);
         return new Transform3D(new Basis(Vector3.Up, angle), origin);
     }
 

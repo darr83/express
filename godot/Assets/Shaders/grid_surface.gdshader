@@ -1,5 +1,5 @@
 // Ground and floor surface with an anti-aliased construction grid.
-// Major lines every 1 m (floor tiles / wall segments), minor lines every 0.25 m (object snapping).
+// Major lines every 1 m (floor tiles / wall segments), minor lines every 0.5 m (equipment snapping).
 // The surface colour comes from the per-instance colour so one material serves every floor finish.
 shader_type spatial;
 render_mode cull_back;
@@ -29,7 +29,7 @@ float grid_line(vec2 p, float spacing) {
 void fragment() {
 	vec3 surface = COLOR.rgb * base_tint;
 	float major = grid_line(world_pos.xz, 1.0) * grid_strength;
-	float minor = grid_line(world_pos.xz, 0.25) * minor_strength;
+	float minor = grid_line(world_pos.xz, 0.5) * minor_strength;
 	float amount = max(major, minor);
 	// Dark lines on light floors, light lines on dark ones, so the grid is always readable.
 	float luminance = dot(surface, vec3(0.299, 0.587, 0.114));

@@ -185,7 +185,9 @@ The spec's `Assets/Blender` and `Assets/Exports` split is kept, but the `.blend`
 ### 3.1 World units
 
 * **1 Godot unit = 1 metre.** Y is up. Blender is set to metric, unit scale 1.0, so models arrive at true scale.
-* **Fine grid: 0.25 m.** Every placeable object snaps to this. UK retail gondola modules are 1.0 m, 1.25 m and 1.33 m wide with 0.4–0.6 m shelf depths; 0.25 m fits 1.0 and 1.25 exactly, and the odd 1.33 m module will be modelled as 1.25 m.
+* **Fine grid: 0.25 m.** This is the resolution of the occupancy grids, kept for small items later.
+* **Placement grid: 0.5 m.** Equipment snaps to every second cell, every footprint is a multiple of 0.5 m, and widths are whole metres (1 m gondola and chiller bays), so runs of equipment fill a wall exactly and line up with the visible grid.
+* **Walls are drawn outside the room.** In the simulation a wall is on the grid line between two tiles. When drawn, a wall with indoor floor on one side only stands wholly on the other side of the line, so rooms keep their full size and equipment sits flush against the wall. Partitions with indoor floor on both sides are centred on the line. Outdoor surfaces (paving, tarmac) count as outside. See `WallGeometry`.
 * **Major grid: 1.0 m.** Floors are laid in 1 m tiles. Walls run along the 1 m grid lines in 1 m segments.
 * **Levels:** the building is a single storey for now. Upper floors are planned for Milestone 8 and will arrive with a save-format migration.
 
@@ -234,7 +236,7 @@ CameraRig (Node3D)           ← position = focus point on ground; handles pan
 | Units | Metric, unit scale 1.0, model at real size. A 2 m drinks chiller is 2 m tall. |
 | Up/forward | Blender +Z up. The **front of every object faces Blender −Y**. The glTF exporter converts to Godot Y-up, where the front faces +Z. Godot rotation `R0` = front facing +Z. |
 | Origin | At floor level, at the **centre of the footprint**, for every asset. Rotation then never shifts the model, and the game places it at the centre of its rotated footprint. Wall segments and doors have their origin at the middle of the wall edge they sit on. |
-| Footprint | Grid objects are exact multiples of 0.25 m. A custom property `footprint = "5x3"` (cells) is stored on the root object and exported into glTF extras. |
+| Footprint | Grid objects are exact multiples of 0.5 m, with whole-metre widths. A custom property `footprint = "5x3"` (cells) is stored on the root object and exported into glTF extras. |
 | Transforms | Applied (scale 1, rotation 0) before export. |
 | Naming | `SM_<Category>_<Name>` for meshes, `M_<Name>` for materials. Example: `SM_Refrigeration_MultideckChiller_1250`. |
 | Collision | A simplified mesh named with Godot's import suffix `-convcolonly` (convex) or `-colonly` (trimesh). Never the render mesh. |
@@ -640,7 +642,7 @@ The Core library cannot see Godot `Resource`s, so at startup the bridge converts
 | `InputSetup` | `Bridge` | Declares all input actions. |
 | `EquipmentDefinition`, `OpeningDefinition` (Godot Resources), `AssetRegistry` | `Assets` | Loads `.tres` and JSON content, feeds the Core registry, keeps scenes and colours by the same index. |
 | `IsometricCameraRig` | `Camera` | Orthographic camera: pan, zoom, 90° rotation, ground picking. |
-| `GroundView`, `FloorView`, `WallView`, `ObjectView` | `Views` | Draw the plot, floors, walls and doors (with cutaway), and equipment. Listen to `BuildingModel` events. |
+| `GroundView`, `FloorView`, `WallView`, `WallGeometry`, `ObjectView` | `Views` | Draw the plot, floors, walls and doors (with cutaway), and equipment. Listen to `BuildingModel` events. |
 | `BuildController`, `BuildTool`, `SelectTool`, `FloorTool`, `WallTool`, `OpeningTool`, `ObjectTool`, `PreviewLayer` | `Build` | Tool state machine, the five tools, and all placement previews. |
 | `UIRoot`, `BuildMenu`, `SaveLoadDialog` | `UI` | Top bar, data-driven build menu, hint bar, save/load window. |
 | `SaveSlotService` | `Persistence` | Save slot files in `user://saves`, written atomically. |
@@ -670,5 +672,5 @@ Gzip-compressed JSON: `formatVersion`, `meta` (name, time, counts) and `building
 
 ### Testing
 
-* `dotnet test src/SupermarketTycoon.Core.Tests`: 35 unit tests on the Core library.
+* `dotnet test src/SupermarketTycoon.Core.Tests`: 36 unit tests on the Core library.
 * `godot --path godot -- --smoke-test [--screenshots=<folder>]`: runs the real game, drives it with mouse and keyboard events and through the tools, saves, reloads, and exits 0 or 1.

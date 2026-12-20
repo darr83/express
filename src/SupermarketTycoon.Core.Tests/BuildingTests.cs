@@ -63,6 +63,20 @@ public class FloorTests
     }
 
     [Fact]
+    public void OutdoorSurfacesAreNotIndoorFloor()
+    {
+        var r = TestWorld.Registry();
+        r.FloorMaterials.Add(new Definitions.FloorMaterialDef { Id = "paving", DisplayName = "Paving", Color = "#bbbbbb", Outdoor = true });
+        var sim = new Simulation(r, new GameSettings { PlotWidthTiles = 10, PlotDepthTiles = 10 });
+        sim.Construction.Execute(new PaintFloorCommand(new TileRect(0, 0, 2, 1), 0));
+        sim.Construction.Execute(new PaintFloorCommand(new TileRect(1, 0, 1, 1), r.FloorMaterials.IndexOf("paving")));
+        Assert.True(sim.Building.HasIndoorFloor(new TilePos(0, 0)));
+        Assert.True(sim.Building.HasFloor(new TilePos(1, 0)));
+        Assert.False(sim.Building.HasIndoorFloor(new TilePos(1, 0)));
+        Assert.False(sim.Building.HasIndoorFloor(new TilePos(5, 5)));
+    }
+
+    [Fact]
     public void PaintIsClippedToPlotAndRejectsNoChange()
     {
         Simulation sim = TestWorld.Sim(10, 10);

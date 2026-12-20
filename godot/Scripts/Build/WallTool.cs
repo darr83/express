@@ -110,7 +110,7 @@ public sealed class WallTool : BuildTool
             }
         }
 
-        Preview.ShowWalls(_previewSegments);
+        Preview.ShowWalls(Building, _previewSegments);
         Controller.ShowMessage($"{count} m of wall");
     }
 }

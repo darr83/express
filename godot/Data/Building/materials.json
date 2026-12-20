@@ -8,8 +8,8 @@
     { "id": "tile_terracotta","displayName": "Terracotta tile",   "color": "#b8694a", "costPencePerTile": 3800 },
     { "id": "wood_oak",      "displayName": "Oak-effect floor",   "color": "#b08a5a", "costPencePerTile": 4500 },
     { "id": "concrete",      "displayName": "Sealed concrete",    "color": "#8b8e90", "costPencePerTile": 1200 },
-    { "id": "paving",        "displayName": "Paving",             "color": "#bdb6a7", "costPencePerTile": 1800 },
-    { "id": "tarmac",        "displayName": "Tarmac",             "color": "#3b3d41", "costPencePerTile": 1500 }
+    { "id": "paving",        "displayName": "Paving",             "color": "#bdb6a7", "outdoor": true, "costPencePerTile": 1800 },
+    { "id": "tarmac",        "displayName": "Tarmac",             "color": "#3b3d41", "outdoor": true, "costPencePerTile": 1500 }
   ],
   "walls": [
     { "id": "plaster_white", "displayName": "White plaster",      "color": "#efece4", "costPencePerSegment": 6000 },

@@ -8,7 +8,9 @@ Last updated: 20 December 2026 · Current milestone: **1 (Core engine) complete,
 
 * Godot 4.8 (.NET) project, C# only, with the simulation in a separate engine-independent library.
 * Isometric orthographic camera: pan (WASD, arrow keys, middle-mouse drag), zoom (wheel, + and −), rotate the view in 90° steps (Q and E).
-* Consistent coordinate system: 1 unit = 1 m, 0.25 m object grid, 1 m floor tiles, walls on grid lines.
+* Consistent coordinate system: 1 unit = 1 m, 1 m floor tiles, equipment snapped to a 0.5 m grid with whole-metre widths so runs fit walls exactly.
+* Walls stand on the outside edge of the room rather than half on the floor; corners close cleanly and doors follow the wall.
+* Indoor and outdoor floor finishes: paving and tarmac count as outside when deciding where walls stand and which walls are cut away.
 * Empty 48 × 32 m plot with a construction grid (toggle with G).
 * Floors: 8 finishes, drag out rectangles, remove.
 * Walls: 6 finishes, drag straight runs, Shift-drag whole rooms, remove. Repainting an existing wall changes its finish.
@@ -21,7 +23,7 @@ Last updated: 20 December 2026 · Current milestone: **1 (Core engine) complete,
 * Save and load with 8 slots, store name, overwrite and delete confirmation, unsaved-changes warning. Saves are versioned and written atomically.
 * Blender asset pipeline: generator script producing 14 placeholder models as `.blend` and `.glb`, wrapper scenes, and data-driven equipment definitions.
 * Interface: top bar, build menu generated from the content data, hint bar with tool help and validation messages.
-* Tests: 35 unit tests on the simulation library, plus an automated play-through of the running game.
+* Tests: 36 unit tests on the simulation library, plus an automated play-through of the running game.
 
 ## In progress
 
@@ -42,6 +44,8 @@ None known.
 * No windows yet (Milestone 2).
 * The plot is a fixed 48 × 32 m. Plot size options arrive with the sandbox settings.
 * Equipment prices exist in the data but nothing is charged: money arrives in Milestone 6.
+* A partition between two indoor rooms is centred on its grid line, so it takes 6 cm from each room.
+* Saves made before the equipment was resized (20 December) lose their equipment on loading, because the item ids changed.
 * The belted checkout has no rear access zone, so a cashier position can be walled in. This is revisited when staff pathfinding arrives in Milestone 5.
 * The build menu shows names and sizes, not picture thumbnails.
 * Rotation is in 90° steps for everything. Finer rotation for decorations comes with the decorations category.

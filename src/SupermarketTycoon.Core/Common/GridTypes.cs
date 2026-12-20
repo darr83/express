@@ -11,6 +11,12 @@ public static class GridConstants
     /// <summary>Size of one fine grid cell in metres. All placed objects snap to this.</summary>
     public const float CellSize = 0.25f;
 
+    /// <summary>
+    /// Equipment is placed on every second cell (0.5 m), and all equipment footprints are multiples of
+    /// 0.5 m, so runs of equipment line up with the visible grid and with each other.
+    /// </summary>
+    public const int PlacementSnapCells = 2;
+
     /// <summary>Number of fine cells along one side of a 1 m floor tile.</summary>
     public const int CellsPerTile = 4;
 

@@ -124,7 +124,7 @@ public partial class BuildMenu : Control
                 for (int i = 0; i < _assets.Core.FloorMaterials.Count; i++)
                 {
                     int index = i;
-                    AddItem(_assets.Core.FloorMaterials[i].DisplayName, "1 m tiles", _assets.FloorColor(i), () => new FloorTool(index));
+                    AddItem(_assets.Core.FloorMaterials[i].DisplayName, _assets.Core.FloorMaterials[i].Outdoor ? "outdoor" : "indoor", _assets.FloorColor(i), () => new FloorTool(index));
                 }
 
                 AddItem("Remove floor", "", null, () => new FloorTool(-1));

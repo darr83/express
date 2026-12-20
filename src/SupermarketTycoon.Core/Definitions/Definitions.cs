@@ -99,6 +99,12 @@ public sealed record FloorMaterialDef
     /// <summary>Base colour as "#RRGGBB".</summary>
     public required string Color { get; init; }
 
+    /// <summary>
+    /// True for surfaces that belong outside (paving, tarmac). Walls treat them as open ground: a wall
+    /// between a room and a pavement is an outside wall.
+    /// </summary>
+    public bool Outdoor { get; init; }
+
     public long CostPencePerTile { get; init; }
 }
 

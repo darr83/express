@@ -119,14 +119,14 @@ public sealed class SelectTool : BuildTool
             PlacedObject obj = Building.Objects[_selectedObject];
             EquipmentDef def = Building.DefOf(obj);
             Rotation next = _moveRotation.Next();
-            _movePosition = Footprints.PositionAfterRotation(def, _movePosition, _moveRotation, next);
+            _movePosition = CoordinateMapper.SnapForPlacement(Footprints.PositionAfterRotation(def, _movePosition, _moveRotation, next));
             _moveRotation = next;
         }
         else if (_selectedObject != 0)
         {
             PlacedObject obj = Building.Objects[_selectedObject];
             Rotation next = obj.Rotation.Next();
-            CellPos position = Footprints.PositionAfterRotation(Building.DefOf(obj), obj.Position, obj.Rotation, next);
+            CellPos position = CoordinateMapper.SnapForPlacement(Footprints.PositionAfterRotation(Building.DefOf(obj), obj.Position, obj.Rotation, next));
             Run(new MoveObjectCommand(obj.Id, position, next));
         }
         else if (_selectedOpening != 0)

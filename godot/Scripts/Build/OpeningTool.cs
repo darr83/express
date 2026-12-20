@@ -4,6 +4,7 @@ using SupermarketTycoon.Bridge;
 using SupermarketTycoon.Core.Building;
 using SupermarketTycoon.Core.Common;
 using SupermarketTycoon.Core.Construction;
+using SupermarketTycoon.Views;
 
 namespace SupermarketTycoon.Build;
 
@@ -48,7 +49,7 @@ public sealed class OpeningTool : BuildTool
         OpeningDefinition def = Definition;
         PlacementResult result = PlacementValidator.CanPlaceOpening(Building, Assets.Core.Openings[_defIndex], _edge.Value);
         Color tint = result.Ok ? PreviewLayer.Valid : PreviewLayer.Invalid;
-        Preview.ShowGhost(def.Scene!, CoordinateMapper.OpeningTransform(_edge.Value, def.SpanTiles, _flipped), tint);
+        Preview.ShowGhost(def.Scene!, CoordinateMapper.OpeningTransform(_edge.Value, def.SpanTiles, _flipped, WallGeometry.LateralOffset(Building, _edge.Value)), tint);
         Preview.ShowRect(Footprints.DoorZone(Assets.Core.Openings[_defIndex], _edge.Value).Intersection(Building.PlotCells), PreviewLayer.Access, 0.25f);
         if (!result.Ok) Controller.ShowMessage(result.Message, isError: true);
         else Controller.ClearMessage();

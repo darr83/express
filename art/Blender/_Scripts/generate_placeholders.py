@@ -12,7 +12,8 @@ Conventions (see PROJECT_ARCHITECTURE.md, "Blender to Godot workflow"):
   * 1 Blender unit = 1 metre, real-world sizes.
   * +Z is up. The FRONT of every object faces Blender -Y (which becomes +Z in Godot).
   * The origin is on the floor at the centre of the footprint.
-  * Footprints are exact multiples of 0.25 m.
+  * Footprints are exact multiples of 0.5 m, and widths are whole metres, so runs of equipment
+    line up with the 1 m floor grid without gaps.
   * A simplified collision mesh is included with Godot's "-convcolonly" name suffix.
   * Empties named ATTACH_* mark shelves and the places where people stand.
 
@@ -32,7 +33,7 @@ REPO_ROOT = os.path.abspath(os.path.join(SCRIPT_DIR, "..", "..", ".."))
 BLEND_ROOT = os.path.join(REPO_ROOT, "art", "Blender")
 EXPORT_ROOT = os.path.join(REPO_ROOT, "godot", "Assets", "Models")
 
-GRID = 0.25
+GRID = 0.5
 
 # name: (r, g, b, alpha, metallic, roughness, emission strength)
 MATERIALS = {
@@ -204,11 +205,11 @@ DOOR_H = 2.1
 
 
 def wall_segment():
-    """A 1 m wall segment. It is 0.12 m longer than the grid edge so corners close without gaps."""
+    """A 1 m wall segment, exactly one grid edge long. The game stretches it where corners need closing."""
     reset_scene()
     name = "wall_segment"
     r = root("SM_Buildings_WallSegment", 1.0, 0.0, WALL_H)
-    MeshBuilder("Wall").box(-0.5 - WALL_T / 2, 0.5 + WALL_T / 2, -WALL_T / 2, WALL_T / 2, 0, WALL_H, "M_WallPaint").build(r)
+    MeshBuilder("Wall").box(-0.5, 0.5, -WALL_T / 2, WALL_T / 2, 0, WALL_H, "M_WallPaint").build(r)
     finish_wall("Buildings", name)
 
 
@@ -306,10 +307,10 @@ def gondola_shelves(b, r, x0, x1, y_front, y_back, heights, base_h, prefix):
     b.box(x0, x1, y_front, y_back, 0, base_h - 0.03, "M_MetalGrey")   # plinth
 
 
-def gondola_single_1250():
+def gondola_single_1000():
     reset_scene()
-    w, d, h = 1.25, 0.5, 1.8
-    r = root("SM_Shelving_GondolaSingle_1250", w, d, h)
+    w, d, h = 1.0, 0.5, 1.8
+    r = root("SM_Shelving_GondolaSingle_1000", w, d, h)
     b = MeshBuilder("Gondola")
     b.box(-w / 2, w / 2, d / 2 - 0.04, d / 2, 0, h, "M_MetalWhite")                       # back panel
     for x0, x1 in ((-w / 2, -w / 2 + 0.03), (w / 2 - 0.03, w / 2)):
@@ -319,13 +320,13 @@ def gondola_single_1250():
     b.build(r)
     collision_box("Gondola", w, d, h, r)
     empty("ATTACH_Customer", (0, -d / 2 - 0.5, 0), r)
-    finish("Shelving", "gondola_single_1250", w, d)
+    finish("Shelving", "gondola_single_1000", w, d)
 
 
-def gondola_double_1250():
+def gondola_double_1000():
     reset_scene()
-    w, d, h = 1.25, 1.0, 1.6
-    r = root("SM_Shelving_GondolaDouble_1250", w, d, h)
+    w, d, h = 1.0, 1.0, 1.6
+    r = root("SM_Shelving_GondolaDouble_1000", w, d, h)
     b = MeshBuilder("Gondola")
     b.box(-w / 2, w / 2, -0.02, 0.02, 0, h, "M_MetalWhite")                               # spine
     for x0, x1 in ((-w / 2, -w / 2 + 0.03), (w / 2 - 0.03, w / 2)):
@@ -343,7 +344,7 @@ def gondola_double_1250():
     collision_box("Gondola", w, d, h, r)
     empty("ATTACH_Customer", (0, -d / 2 - 0.5, 0), r)
     empty("ATTACH_CustomerBack", (0, d / 2 + 0.5, 0), r)
-    finish("Shelving", "gondola_double_1250", w, d)
+    finish("Shelving", "gondola_double_1000", w, d)
 
 
 def gondola_end_1000():
@@ -367,11 +368,11 @@ def gondola_end_1000():
 # Refrigeration
 # --------------------------------------------------------------------------------------------
 
-def chiller_multideck_1250():
+def chiller_multideck_1000():
     """Open-fronted multideck chiller for dairy, drinks and chilled food."""
     reset_scene()
-    w, d, h = 1.25, 0.75, 2.0
-    r = root("SM_Refrigeration_ChillerMultideck_1250", w, d, h)
+    w, d, h = 1.0, 1.0, 2.0
+    r = root("SM_Refrigeration_ChillerMultideck_1000", w, d, h)
     b = MeshBuilder("Chiller")
     b.box(-w / 2, w / 2, -d / 2, d / 2, 0, 0.30, "M_MetalWhite")                            # base
     b.box(-w / 2, w / 2, -d / 2, -d / 2 + 0.02, 0.02, 0.26, "M_MetalDark")            # kick grille
@@ -392,7 +393,7 @@ def chiller_multideck_1250():
     b.build(r)
     collision_box("Chiller", w, d, h, r)
     empty("ATTACH_Customer", (0, -d / 2 - 0.5, 0), r)
-    finish("Refrigeration", "chiller_multideck_1250", w, d)
+    finish("Refrigeration", "chiller_multideck_1000", w, d)
 
 
 def glass_door_cabinet(name, node, w, d, h, doors, accent, category="Refrigeration"):
@@ -465,11 +466,11 @@ def freezer_chest_island_2000():
 # Checkout
 # --------------------------------------------------------------------------------------------
 
-def checkout_belt_2500():
+def checkout_belt_3000():
     """Staffed belted checkout lane. Customers pass along the front, the cashier sits behind."""
     reset_scene()
-    w, d, h = 2.5, 1.25, 1.3
-    r = root("SM_Checkout_CheckoutBelt_2500", w, d, h)
+    w, d, h = 3.0, 1.5, 1.3
+    r = root("SM_Checkout_CheckoutBelt_3000", w, d, h)
     b = MeshBuilder("Checkout")
     yf, yb = -d / 2, -0.05                       # customer-side counter depth
     b.box(-w / 2, 0.35, yf, yb, 0, 0.82, "M_MetalWhite")                          # belt unit
@@ -497,14 +498,14 @@ def checkout_belt_2500():
     collision_box("Checkout", w, d, 0.9, r)
     empty("ATTACH_Customer", (0.1, yf - 0.4, 0), r)
     empty("ATTACH_Staff", (0.18, d / 2 - 0.30, 0), r)
-    finish("Checkout", "checkout_belt_2500", w, d)
+    finish("Checkout", "checkout_belt_3000", w, d)
 
 
-def checkout_kiosk_1500():
+def checkout_kiosk_2000():
     """Small counter till as used in convenience stores. Staff stand behind it."""
     reset_scene()
-    w, d, h = 1.5, 0.75, 1.3
-    r = root("SM_Checkout_CheckoutKiosk_1500", w, d, h)
+    w, d, h = 2.0, 1.0, 1.3
+    r = root("SM_Checkout_CheckoutKiosk_2000", w, d, h)
     b = MeshBuilder("Checkout")
     b.box(-w / 2, w / 2, -d / 2 + 0.03, d / 2, 0, 0.90, "M_MetalWhite")
     b.box(-w / 2, w / 2, -d / 2, -d / 2 + 0.03, 0.08, 0.80, "M_AccentBlue")
@@ -518,12 +519,12 @@ def checkout_kiosk_1500():
     collision_box("Checkout", w, d, 0.95, r)
     empty("ATTACH_Customer", (0, -d / 2 - 0.4, 0), r)
     empty("ATTACH_Staff", (0, d / 2 + 0.35, 0), r)
-    finish("Checkout", "checkout_kiosk_1500", w, d)
+    finish("Checkout", "checkout_kiosk_2000", w, d)
 
 
 def self_checkout_1000():
     reset_scene()
-    w, d, h = 1.0, 0.75, 1.75
+    w, d, h = 1.0, 1.0, 1.75
     r = root("SM_Checkout_SelfCheckout_1000", w, d, h)
     b = MeshBuilder("SelfCheckout")
     b.box(-w / 2, 0.05, -d / 2 + 0.10, d / 2, 0, 0.92, "M_MetalWhite")            # main cabinet
@@ -550,15 +551,15 @@ def main():
     door_single()
     door_double()
     door_auto_entrance()
-    gondola_single_1250()
-    gondola_double_1250()
+    gondola_single_1000()
+    gondola_double_1000()
     gondola_end_1000()
-    chiller_multideck_1250()
-    glass_door_cabinet("chiller_drinks_glassdoor_750", "SM_Refrigeration_ChillerDrinksGlassDoor_750", 0.75, 0.75, 2.0, 1, "M_AccentRed")
-    glass_door_cabinet("freezer_upright_glassdoor_1250", "SM_Refrigeration_FreezerUprightGlassDoor_1250", 1.25, 0.75, 2.0, 2, "M_AccentBlue")
+    chiller_multideck_1000()
+    glass_door_cabinet("chiller_drinks_glassdoor_1000", "SM_Refrigeration_ChillerDrinksGlassDoor_1000", 1.0, 1.0, 2.0, 2, "M_AccentRed")
+    glass_door_cabinet("freezer_upright_glassdoor_1000", "SM_Refrigeration_FreezerUprightGlassDoor_1000", 1.0, 1.0, 2.0, 2, "M_AccentBlue")
     freezer_chest_island_2000()
-    checkout_belt_2500()
-    checkout_kiosk_1500()
+    checkout_belt_3000()
+    checkout_kiosk_2000()
     self_checkout_1000()
     print("[done] all placeholder assets generated")
 

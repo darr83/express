@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using Godot;
 using SupermarketTycoon.Assets;
 using SupermarketTycoon.Bridge;
+using SupermarketTycoon.Core.Building;
 using SupermarketTycoon.Core.Common;
 using SupermarketTycoon.Views;
 
@@ -79,12 +80,12 @@ public partial class PreviewLayer : Node3D
     }
 
     /// <summary>Translucent wall segments, each with its own colour.</summary>
-    public void ShowWalls(IReadOnlyList<(EdgePos Edge, Color Color)> segments)
+    public void ShowWalls(BuildingModel building, IReadOnlyList<(EdgePos Edge, Color Color)> segments)
     {
         if (_wallMesh.InstanceCount < segments.Count) _wallMesh.InstanceCount = Mathf.Max(64, segments.Count * 2);
         for (int i = 0; i < segments.Count; i++)
         {
-            _wallMesh.SetInstanceTransform(i, CoordinateMapper.EdgeTransform(segments[i].Edge));
+            _wallMesh.SetInstanceTransform(i, CoordinateMapper.EdgeTransform(segments[i].Edge, 1f, WallGeometry.LateralOffset(building, segments[i].Edge)));
             _wallMesh.SetInstanceColor(i, new Color(segments[i].Color.SrgbToLinear(), 0.55f));
         }
 

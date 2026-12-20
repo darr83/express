@@ -115,6 +115,13 @@ public sealed class BuildingModel
 
     public bool HasFloor(TilePos t) => GetFloor(t) >= 0;
 
+    /// <summary>True if the tile has an indoor floor (not bare ground, and not an outdoor surface).</summary>
+    public bool HasIndoorFloor(TilePos t)
+    {
+        int material = GetFloor(t);
+        return material >= 0 && !Registry.FloorMaterials[material].Outdoor;
+    }
+
     public bool HasWall(EdgePos e) => _walls.ContainsKey(e);
 
     public bool TryGetWall(EdgePos e, out WallSegment wall) => _walls.TryGetValue(e, out wall);

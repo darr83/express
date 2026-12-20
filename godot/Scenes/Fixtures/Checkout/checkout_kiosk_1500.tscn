@@ -1,5 +1,0 @@
-[gd_scene load_steps=2 format=3]
-
-[ext_resource type="PackedScene" path="res://Assets/Models/Checkout/checkout_kiosk_1500.glb" id="1_model"]
-
-[node name="CheckoutKiosk1500" instance=ExtResource("1_model")]

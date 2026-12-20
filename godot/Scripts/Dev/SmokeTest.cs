@@ -83,28 +83,28 @@ public partial class SmokeTest : Node
         Check(b.Openings.Count == 3, $"door count was {b.Openings.Count}");
 
         // --- equipment ---
-        int single = reg.Equipment.IndexOf("gondola_single_1250");
-        int dbl = reg.Equipment.IndexOf("gondola_double_1250");
+        int single = reg.Equipment.IndexOf("gondola_single_1000");
+        int dbl = reg.Equipment.IndexOf("gondola_double_1000");
         int end = reg.Equipment.IndexOf("gondola_end_1000");
-        for (int i = 0; i < 8; i++) Place(single, new CellPos(36 + i * 5, 24), Rotation.R0);                 // along the back wall
+        for (int i = 0; i < 8; i++) Place(single, new CellPos(36 + i * 4, 24), Rotation.R0);                 // along the back wall
         for (int aisle = 0; aisle < 3; aisle++)
         {
             int x = 44 + aisle * 20;
-            for (int i = 0; i < 4; i++) Place(dbl, new CellPos(x, 40 + i * 5), Rotation.R90);
-            Place(end, new CellPos(x, 60), Rotation.R0);
+            for (int i = 0; i < 4; i++) Place(dbl, new CellPos(x, 40 + i * 4), Rotation.R90);
+            Place(end, new CellPos(x, 56), Rotation.R0);
         }
 
-        int chiller = reg.Equipment.IndexOf("chiller_multideck_1250");
-        for (int i = 0; i < 5; i++) Place(chiller, new CellPos(32, 34 + i * 5), Rotation.R90);               // along the left wall
-        Place(reg.Equipment.IndexOf("chiller_drinks_glassdoor_750"), new CellPos(32, 60), Rotation.R90);
-        Place(reg.Equipment.IndexOf("chiller_drinks_glassdoor_750"), new CellPos(32, 63), Rotation.R90);
-        int upright = reg.Equipment.IndexOf("freezer_upright_glassdoor_1250");
-        for (int i = 0; i < 4; i++) Place(upright, new CellPos(109, 26 + i * 5), Rotation.R270);             // along the right wall
-        Place(reg.Equipment.IndexOf("freezer_chest_island_2000"), new CellPos(98, 56), Rotation.R90);
-        Place(reg.Equipment.IndexOf("checkout_belt_2500"), new CellPos(70, 70), Rotation.R90);
-        Place(reg.Equipment.IndexOf("checkout_kiosk_1500"), new CellPos(84, 68), Rotation.R270);
-        Place(reg.Equipment.IndexOf("self_checkout_1000"), new CellPos(98, 74), Rotation.R180);
-        Place(reg.Equipment.IndexOf("self_checkout_1000"), new CellPos(104, 74), Rotation.R180);
+        int chiller = reg.Equipment.IndexOf("chiller_multideck_1000");
+        for (int i = 0; i < 5; i++) Place(chiller, new CellPos(32, 36 + i * 4), Rotation.R90);               // along the left wall
+        Place(reg.Equipment.IndexOf("chiller_drinks_glassdoor_1000"), new CellPos(32, 56), Rotation.R90);
+        Place(reg.Equipment.IndexOf("chiller_drinks_glassdoor_1000"), new CellPos(32, 60), Rotation.R90);
+        int upright = reg.Equipment.IndexOf("freezer_upright_glassdoor_1000");
+        for (int i = 0; i < 4; i++) Place(upright, new CellPos(108, 28 + i * 4), Rotation.R270);             // along the right wall
+        Place(reg.Equipment.IndexOf("freezer_chest_island_2000"), new CellPos(96, 56), Rotation.R90);
+        Place(reg.Equipment.IndexOf("checkout_belt_3000"), new CellPos(68, 66), Rotation.R90);
+        Place(reg.Equipment.IndexOf("checkout_kiosk_2000"), new CellPos(84, 66), Rotation.R270);
+        Place(reg.Equipment.IndexOf("self_checkout_1000"), new CellPos(96, 72), Rotation.R180);
+        Place(reg.Equipment.IndexOf("self_checkout_1000"), new CellPos(102, 72), Rotation.R180);
         int placed = b.Objects.Count;
         Check(placed == 8 + 15 + 5 + 2 + 4 + 1 + 4, $"equipment count was {placed}");
 
@@ -121,7 +121,7 @@ public partial class SmokeTest : Node
         // --- select tool: select, rotate, move by dragging, delete, undo ---
         var select = new SelectTool();
         build.SetTool(select);
-        PlacedObject kiosk = FindObject(b, "checkout_kiosk_1500");
+        PlacedObject kiosk = FindObject(b, "checkout_kiosk_2000");
         Vector3 kioskCentre = CoordinateMapper.ObjectTransform(b.DefOf(kiosk), kiosk.Position, kiosk.Rotation).Origin;
         Vector2 kioskScreen = _main.CameraRig.Camera.UnprojectPosition(kioskCentre + new Vector3(0, 0.4f, 0));
         select.PointerMoved(_main.CameraRig.GroundPoint(kioskScreen), kioskScreen);
@@ -211,14 +211,18 @@ public partial class SmokeTest : Node
 
         await ClickButton("Shelving");
         if (_screenshotDir is not null) await Screenshot("0_build_menu");
-        await ClickButton("Single-sided gondola 1.25 m");
+        await ClickButton("Single-sided gondola 1 m");
         Vector2 spot = ScreenOf(new Vector3(4f, 0, 3f));
         await MouseMove(spot);
         await Key(Godot.Key.R);
         await Mouse(spot, MouseButton.Left, true);
         await Mouse(spot, MouseButton.Left, false);
         Check(b.Objects.Count == 1, "clicking with the mouse placed a shelf");
-        foreach (PlacedObject o in b.Objects.Values) Check(o.Rotation == Rotation.R90, "the R key rotated the shelf before placing");
+        foreach (PlacedObject o in b.Objects.Values)
+        {
+            Check(o.Rotation == Rotation.R90, "the R key rotated the shelf before placing");
+            Check(o.Position.X % GridConstants.PlacementSnapCells == 0 && o.Position.Z % GridConstants.PlacementSnapCells == 0, "the shelf snapped to the half-metre grid");
+        }
 
         await Mouse(spot, MouseButton.Right, true);
         Check(_main.Build.Tool is SelectTool, "right-click returned to the select tool");
