@@ -76,7 +76,10 @@ public abstract class BuildTool
     protected bool Run(IBuildCommand command)
     {
         PlacementResult result = Sim.Construction.Execute(command);
+        long cost = Sim.Construction.LastCostPence;
         if (!result.Ok) Controller.ShowMessage(result.Message, isError: true);
+        else if (cost > 0) Controller.ShowMessage($"Paid {Core.Economy.Finance.Format(cost)}");
+        else if (cost < 0) Controller.ShowMessage($"Sold for {Core.Economy.Finance.Format(-cost)}");
         return result.Ok;
     }
 }

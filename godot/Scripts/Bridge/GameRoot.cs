@@ -92,6 +92,10 @@ public partial class GameRoot : Node
         if (width > Simulation.MaxPlotSide || depth > Simulation.MaxPlotSide)
             return $"The plot cannot be more than {Simulation.MaxPlotSide} m long.";
 
+        long cost = Sim.ExpansionCost(addLowX, addHighX, addLowZ, addHighZ);
+        if (!Sim.Finance.TrySpend(Core.Economy.LedgerCategory.Construction, cost))
+            return $"The land costs {Core.Economy.Finance.Format(cost)} and there is not the money.";
+
         Adopt(Sim.WithExpandedPlot(addLowX, addHighX, addLowZ, addHighZ));
         HasUnsavedChanges = true;
         SimulationReplaced?.Invoke();

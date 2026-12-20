@@ -40,7 +40,7 @@ public sealed record LoadResult(Simulation Simulation, SaveMeta Meta, IReadOnlyL
 public static class SaveSystem
 {
     /// <summary>Version of the save layout. Increase when the layout changes and add a migration.</summary>
-    public const int CurrentFormatVersion = 3;
+    public const int CurrentFormatVersion = 4;
 
     private static readonly byte[] GzipMagic = { 0x1f, 0x8b };
 
@@ -75,6 +75,14 @@ public static class SaveSystem
         public int[]? Hours { get; set; }
         public double Cleanliness { get; set; } = 100;
         public List<EmployeeDto> Staff { get; set; } = new();
+        public bool FreeConstruction { get; set; }
+        public Economy.MarketSnapshot? Market { get; set; }
+        public List<LoanDto> Loans { get; set; } = new();
+        public int DaysOverLimit { get; set; }
+        public bool Bankrupt { get; set; }
+
+        /// <summary>Delivered stock waiting at the delivery point.</summary>
+        public List<LotDto> GoodsIn { get; set; } = new();
         public List<LedgerDto> Ledger { get; set; } = new();
 
         /// <summary>Retail prices that differ from the recommended price, by product id.</summary>
@@ -82,6 +90,17 @@ public static class SaveSystem
 
         public List<LotDto> Warehouse { get; set; } = new();
         public List<FixtureDto> Fixtures { get; set; } = new();
+    }
+
+    private sealed class LoanDto
+    {
+        public int Id { get; set; }
+        public string Name { get; set; } = "";
+        public long Principal { get; set; }
+        public long Outstanding { get; set; }
+        public double Apr { get; set; }
+        public long Daily { get; set; }
+        public int Taken { get; set; }
     }
 
     private sealed class EmployeeDto
@@ -110,6 +129,7 @@ public static class SaveSystem
         public int Transactions { get; set; }
         public int Customers { get; set; }
         public int UnitsSold { get; set; }
+        public long CostOfSales { get; set; }
     }
 
     private sealed class LotDto
@@ -329,9 +349,31 @@ public static class SaveSystem
                 Paid = e.WagesPaidPence, Hired = e.HiredOnDay, Training = e.TrainingUntilDay,
             });
             // Stock in a stacker's hands goes back to the warehouse in the file.
-            if (e.Job is null) continue;
-            foreach ((int _, int product, Stock.LotList lots) in e.Job.Load)
-                foreach (StockLot lot in lots.Lots) g.Warehouse.Add(new LotDto { P = catalog[product].Id, Q = lot.Qty, E = lot.ExpiryDay });
+            if (e.Job is not null)
+            {
+                foreach ((int _, int product, Stock.LotList lots) in e.Job.Load)
+                    foreach (StockLot lot in lots.Lots) g.Warehouse.Add(new LotDto { P = catalog[product].Id, Q = lot.Qty, E = lot.ExpiryDay });
+            }
+
+            // A cage on its way from the lorry goes back to the delivery point.
+            if (e.Haul is not null)
+            {
+                foreach ((int product, Stock.LotList lots) in e.Haul.Load)
+                    foreach (StockLot lot in lots.Lots) g.GoodsIn.Add(new LotDto { P = catalog[product].Id, Q = lot.Qty, E = lot.ExpiryDay });
+            }
+        }
+
+        g.FreeConstruction = sim.Construction.FreeConstruction;
+        g.Market = sim.Market.Snapshot();
+        g.DaysOverLimit = sim.Finance.DaysOverLimit;
+        g.Bankrupt = sim.Finance.Bankrupt;
+        foreach (Loan loan in sim.Finance.Loans)
+        {
+            g.Loans.Add(new LoanDto
+            {
+                Id = loan.Id, Name = loan.Name, Principal = loan.PrincipalPence, Outstanding = loan.OutstandingPence, Apr = loan.Apr,
+                Daily = loan.DailyRepaymentPence, Taken = loan.TakenDay,
+            });
         }
 
         // People in the store are not saved, so what is in their baskets goes back into stock in the file.
@@ -342,7 +384,7 @@ public static class SaveSystem
             g.Ledger.Add(new LedgerDto
             {
                 Day = day.Day, Income = (long[])day.Income.Clone(), Expense = (long[])day.Expense.Clone(),
-                Transactions = day.Transactions, Customers = day.Customers, UnitsSold = day.UnitsSold,
+                Transactions = day.Transactions, Customers = day.Customers, UnitsSold = day.UnitsSold, CostOfSales = day.CostOfSales,
             });
         }
 
@@ -350,6 +392,7 @@ public static class SaveSystem
         {
             if (sim.Stock.RetailPrice(i) != catalog[i].RrpPence) g.Prices[catalog[i].Id] = sim.Stock.RetailPrice(i);
             foreach (StockLot lot in sim.Stock.WarehouseLots(i).Lots) g.Warehouse.Add(new LotDto { P = catalog[i].Id, Q = lot.Qty, E = lot.ExpiryDay });
+            foreach (StockLot lot in sim.Stock.GoodsInLots(i).Lots) g.GoodsIn.Add(new LotDto { P = catalog[i].Id, Q = lot.Qty, E = lot.ExpiryDay });
         }
 
         foreach (FixtureStock fixture in sim.Stock.Fixtures.Values)
@@ -383,7 +426,7 @@ public static class SaveSystem
         var history = new List<DayLedger>();
         foreach (LedgerDto l in g.Ledger)
         {
-            var day = new DayLedger { Day = l.Day, Transactions = l.Transactions, Customers = l.Customers, UnitsSold = l.UnitsSold };
+            var day = new DayLedger { Day = l.Day, Transactions = l.Transactions, Customers = l.Customers, UnitsSold = l.UnitsSold, CostOfSales = l.CostOfSales };
             Array.Copy(l.Income, day.Income, Math.Min(l.Income.Length, day.Income.Length));
             Array.Copy(l.Expense, day.Expense, Math.Min(l.Expense.Length, day.Expense.Length));
             history.Add(day);
@@ -391,6 +434,21 @@ public static class SaveSystem
 
         sim.Finance.Restore(g.Balance, history);
         sim.Finance.UnlimitedMoney = g.UnlimitedMoney;
+        var loans = new List<Loan>();
+        foreach (LoanDto l in g.Loans)
+        {
+            loans.Add(new Loan
+            {
+                Id = l.Id, Name = l.Name, PrincipalPence = l.Principal, Apr = l.Apr, DailyRepaymentPence = l.Daily, TakenDay = l.Taken,
+                OutstandingPence = l.Outstanding,
+            });
+        }
+
+        sim.Finance.RestoreLoans(loans, g.DaysOverLimit, g.Bankrupt);
+        sim.Construction.FreeConstruction = g.FreeConstruction;
+        if (g.Market is not null) sim.Market.Restore(g.Market);
+        foreach (LotDto lot in g.GoodsIn)
+            if (catalog.TryGetIndex(lot.P, out int arrived)) sim.Stock.GoodsInLots(arrived).Add(lot.Q, lot.E);
         sim.Stock.RestoreWasted(g.WastedUnits);
         sim.Customers.Reputation = Math.Clamp(g.Reputation, 0, 100);
         sim.Customers.ServedAllTime = g.Served;

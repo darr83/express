@@ -28,6 +28,7 @@ public partial class Main : Node3D
     public ProductView Products { get; private set; } = null!;
     public CustomerView Customers { get; private set; } = null!;
     public StaffView Staff { get; private set; } = null!;
+    public DeliveryView Deliveries { get; private set; } = null!;
     public ThumbnailRenderer Thumbnails { get; private set; } = null!;
     public PreviewLayer Preview { get; private set; } = null!;
     public BuildController Build { get; private set; } = null!;
@@ -73,6 +74,8 @@ public partial class Main : Node3D
         AddChild(Products);
         AddChild(Customers);
         AddChild(Staff);
+        Deliveries = new DeliveryView { Name = "Deliveries" };
+        AddChild(Deliveries);
         AddChild(Thumbnails);
         AddChild(Preview);
         AddChild(Build);
@@ -100,6 +103,7 @@ public partial class Main : Node3D
         Products.Bind(sim, game.Assets, Objects);
         Customers.Bind(sim);
         Staff.Bind(sim);
+        Deliveries.Bind(sim);
         Build.Bind(sim);
         CameraRig.FramePlot(sim.Building.WidthTiles, sim.Building.DepthTiles);
         UI.BindSimulation(sim);

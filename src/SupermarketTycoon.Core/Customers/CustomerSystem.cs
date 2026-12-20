@@ -250,6 +250,9 @@ public sealed class CustomerSystem
         }
     }
 
+    /// <summary>The market's effect on footfall: events, the season and how the store compares with its competitors. 1 is normal.</summary>
+    public double DemandFactor { get; set; } = 1.0;
+
     /// <summary>Customers expected per hour right now, before anyone is turned away by a full store.</summary>
     public double ArrivalsPerHour
     {
@@ -257,7 +260,7 @@ public sealed class CustomerSystem
         {
             double appeal = 4.0 * Math.Sqrt(_inStockProducts);
             double day = _clock.DayOfWeek switch { DayOfWeek.Saturday => 1.25, DayOfWeek.Friday => 1.1, DayOfWeek.Sunday => 1.0, _ => 0.9 };
-            return appeal * HourCurve[Math.Clamp(_clock.Hour, 0, 23)] * day * (0.4 + Reputation / 50.0 * 0.6);
+            return appeal * HourCurve[Math.Clamp(_clock.Hour, 0, 23)] * day * (0.4 + Reputation / 50.0 * 0.6) * DemandFactor;
         }
     }
 
@@ -876,6 +879,7 @@ public sealed class CustomerSystem
 
         long total = c.BasketValuePence;
         _finance.Earn(LedgerCategory.Sales, total);
+        foreach (BasketLine line in c.BasketLines) _finance.Today.CostOfSales += line.Qty * _stock.CostPrice(line.Product);
         _finance.Today.Transactions++;
         _finance.Today.UnitsSold += c.BasketUnits;
         Today.Served++;

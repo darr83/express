@@ -134,14 +134,14 @@ public partial class StaffWindow : PanelContainer
         column.AddChild(_message);
     }
 
-    private static Label Heading(string text)
+    internal static Label Heading(string text)
     {
         var label = new Label { Text = text };
         label.AddThemeColorOverride("font_color", new Color("#ffd866"));
         return label;
     }
 
-    private static Tree MakeTree(string[] titles, int[] widths, int expandColumn)
+    internal static Tree MakeTree(string[] titles, int[] widths, int expandColumn)
     {
         var tree = new Tree { Columns = titles.Length, ColumnTitlesVisible = true, HideRoot = true, SelectMode = Tree.SelectModeEnum.Row, FocusMode = FocusModeEnum.None };
         for (int i = 0; i < titles.Length; i++)

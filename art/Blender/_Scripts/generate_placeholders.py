@@ -1031,6 +1031,48 @@ def bollard_500():
     finish("External", "bollard_500", w, d)
 
 
+def goods_in_point_500():
+    """The sign that marks where deliveries are left. The lorry pulls up at the nearest edge of the plot."""
+    reset_scene()
+    w, d, h = 0.5, 0.5, 2.2
+    r = root("SM_External_GoodsInPoint_500", w, d, h)
+    b = MeshBuilder("Sign")
+    b.box(-0.04, 0.04, -0.04, 0.04, 0, h, "M_MetalGrey")
+    b.box(-0.22, 0.22, -0.05, 0.05, 1.55, 2.15, "M_AccentBlue")
+    b.box(-0.18, 0.18, -0.055, 0.055, 1.90, 2.08, "M_MetalWhite")
+    b.box(-0.18, 0.18, -0.055, 0.055, 1.62, 1.84, "M_ShelfEdge")
+    b.box(-0.15, 0.15, -0.15, 0.15, 0, 0.06, "M_MetalDark")
+    b.build(r)
+    collision_box("Sign", 0.3, 0.3, h, r)
+    finish("External", "goods_in_point_500", w, d)
+
+
+def delivery_lorry():
+    """A rigid box lorry, 2.5 m wide and 8 m long, cab towards +Y. Drawn by the game beside the plot; not placeable."""
+    reset_scene()
+    w, d, h = 2.5, 8.0, 3.4
+    r = root("SM_Vehicle_DeliveryLorry", w, d, h)
+    b = MeshBuilder("Lorry")
+    # Chassis and wheels.
+    b.box(-0.9, 0.9, -3.9, 3.9, 0.45, 0.75, "M_MetalDark")
+    for y in (-2.9, -1.9, 2.6):
+        b.box(-1.2, -0.85, y - 0.48, y + 0.48, 0.0, 0.96, "M_PlasticBlack")
+        b.box(0.85, 1.2, y - 0.48, y + 0.48, 0.0, 0.96, "M_PlasticBlack")
+    # The box body with a coloured band and a roller door at the back.
+    b.box(-1.22, 1.22, -3.95, 1.75, 0.80, 3.40, "M_MetalWhite")
+    b.box(-1.23, 1.23, -3.95, 1.75, 1.55, 2.05, "M_AccentGreen")
+    b.box(-1.05, 1.05, -3.97, -3.94, 0.90, 3.20, "M_MetalGrey")
+    b.box(-1.22, 1.22, -3.99, -3.60, 0.62, 0.80, "M_MetalDark")
+    # The cab.
+    b.box(-1.15, 1.15, 1.90, 3.90, 0.75, 2.70, "M_AccentGreen")
+    b.box(-1.16, 1.16, 2.75, 3.92, 1.60, 2.50, "M_Glass")
+    b.box(-1.05, 1.05, 3.90, 3.95, 0.80, 1.30, "M_MetalDark")
+    b.box(-1.05, -0.70, 3.92, 3.96, 0.95, 1.20, "M_Light")
+    b.box(0.70, 1.05, 3.92, 3.96, 0.95, 1.20, "M_Light")
+    b.build(r)
+    finish("Vehicles", "delivery_lorry", w, d)
+
+
 def trolley_shelter_3000():
     reset_scene()
     w, d, h = 3.0, 2.0, 2.3
@@ -1070,6 +1112,14 @@ def cycle_rack_2000():
 # --------------------------------------------------------------------------------------------
 
 def main():
+    # "blender -b --factory-startup -P this_file -- name [name...]" regenerates only the named assets.
+    only = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    if only:
+        for name in only:
+            globals()[name]()
+        print("[done] " + ", ".join(only))
+        return
+
     wall_segment()
     door_single()
     door_double()
@@ -1111,6 +1161,8 @@ def main():
     litter_bin_500()
     promo_stand_1000()
     bollard_500()
+    goods_in_point_500()
+    delivery_lorry()
     trolley_shelter_3000()
     cycle_rack_2000()
     print("[done] all placeholder assets generated")

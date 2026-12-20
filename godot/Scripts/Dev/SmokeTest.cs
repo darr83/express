@@ -181,6 +181,7 @@ public partial class SmokeTest : Node
         await ProductChecks();
         await StaffChecks();
         await CustomerChecks();
+        await EconomyChecks();
 
         // --- views ---
         await Frames(4);
@@ -204,17 +205,24 @@ public partial class SmokeTest : Node
         int shelfBefore = ShelfTotal(live);
         live.AdvanceMinutes(Core.Time.GameClock.MinutesPerDay * 3);
         Check(live.Clock.Day == 3 && live.Finance.History.Count == 4, "three days passed and each has its own ledger");
+        Core.Economy.DayLedger firstDay = live.Finance.History[0];
+        Check(firstDay.Expense[(int)Core.Economy.LedgerCategory.Rent] > 0 && firstDay.Expense[(int)Core.Economy.LedgerCategory.Utilities] > 0 &&
+              firstDay.Expense[(int)Core.Economy.LedgerCategory.LoanInterest] > 0,
+            $"midnight brought the bills: rent, rates, utilities, insurance and loan interest; the first day's profit was {Core.Economy.Finance.Format(firstDay.NetProfit)}");
         Check(ShelfTotal(live) < shelfBefore && live.Stock.WastedUnits > 0, $"{live.Stock.WastedUnits} units went out of date and were thrown away");
 
         // --- a bigger plot, then save and load round trip through the real slot files ---
+        long beforeLand = game.Sim.Finance.Balance;
         Check(game.ExpandPlot(0, 8, 0, 0) is null, "expanded the plot by 8 m");
+        Check(game.Sim.Finance.Balance == beforeLand - 8 * 32 * Core.Economy.BuildingValue.LandPencePerTile, "the extra land was paid for");
         b = game.Sim.Building;
         int plotWidth = b.WidthTiles;
         int floors = CountFloors(b), walls = b.Walls.Count, doors = b.Openings.Count, objects = b.Objects.Count;
         Check(ShelfTotal(game.Sim) > 0 && game.Sim.Finance.Balance < game.Sim.Settings.StartingMoneyPence, "stock and money survived the plot expansion");
         game.Sim.Stock.SetRetailPrice(0, game.Sim.Stock.RetailPrice(0) + 7);
         int shelfTotal = ShelfTotal(game.Sim), day = game.Sim.Clock.Day;
-        int team = game.Sim.Staff.Employees.Count;
+        int team = game.Sim.Staff.Employees.Count, loans = game.Sim.Finance.Loans.Count, deliveries = game.Sim.Market.Deliveries.Count;
+        int supplier0 = game.Sim.Market.PreferredSupplier(0);
         long balance = game.Sim.Finance.Balance, price0 = game.Sim.Stock.RetailPrice(0);
         string slotPath = Persistence.SaveSlotService.PathOf(Persistence.SaveSlotService.SlotCount);
         byte[]? previous = System.IO.File.Exists(slotPath) ? System.IO.File.ReadAllBytes(slotPath) : null;
@@ -236,6 +244,9 @@ public partial class SmokeTest : Node
             Check(game.Sim.Finance.Balance == balance && game.Sim.Clock.Day == day, "money and the date were restored");
             Check(game.Sim.Stock.RetailPrice(0) == price0, "a changed price was restored");
             Check(game.Sim.Staff.Employees.Count == team && team > 0, $"the team of {team} was restored");
+            Check(game.Sim.Finance.Loans.Count == loans && loans > 0 && game.Sim.Market.Deliveries.Count == deliveries && deliveries > 0 &&
+                  !game.Sim.Market.InstantDeliveries && game.Sim.Market.PreferredSupplier(0) == supplier0,
+                $"the loan, {deliveries} deliveries and the chosen suppliers were restored");
             await Frames(3);
             Check(DrawnTotal(game.Sim) > 0, "the loaded stock is drawn on the shelves");
             await Frames(4);
@@ -362,6 +373,85 @@ public partial class SmokeTest : Node
         await Frames(3);
     }
 
+    /// <summary>Milestone 6: suppliers, a real delivery by lorry, the market and finance screens, a loan.</summary>
+    private async Task EconomyChecks()
+    {
+        GameRoot game = GameRoot.Instance;
+        Simulation sim = game.Sim;
+        var market = sim.Market;
+        var catalog = sim.Registry.Products;
+
+        // A goods-in point outside, and somebody to meet the lorry.
+        int before = sim.Building.Objects.Count;
+        long balance = sim.Finance.Balance;
+        Place(game.Assets.Core.Equipment.IndexOf("goods_in_point_500"), new CellPos(172, 60), Rotation.R0);
+        Check(sim.Building.Objects.Count == before + 1 && sim.Finance.Balance == balance - 250_00, "the goods-in point was placed and paid for");
+        Check(sim.Staff.DeliveryPoint is not null && sim.Staff.DeliveryCell is not null, "deliveries will be left beside it");
+        int hand = _main.UI.Staff.HireFirst(Core.Staff.StaffRole.WarehouseAssistant, "open");
+        Check(hand != 0, "hired a warehouse assistant");
+
+        // Real deliveries from here on. The same-day cash and carry supplies tins and packets.
+        market.InstantDeliveries = false;
+        bool foundTinned = catalog.TryGetDepartment("tinned_food", out int tinned), foundGrocery = catalog.TryGetDepartment("ambient_grocery", out int grocery);
+        Check(foundTinned && foundGrocery, "found the departments");
+        long costBefore = 0, costAfter = 0;
+        int sample = -1;
+        for (int i = 0; i < catalog.Count && sample < 0; i++)
+            if (catalog[i].Department == tinned && sim.Stock.IsRanged(i)) sample = i;
+        costBefore = sim.Stock.CostPrice(sample);
+        Check(market.SetPreferredSupplier(tinned, 1) && market.SetPreferredSupplier(grocery, 1), "tinned food and groceries now come from the cash and carry");
+        costAfter = sim.Stock.CostPrice(sample);
+        Check(costAfter > costBefore, $"which is dearer ({Core.Economy.Finance.FormatPrice(costBefore)} to {Core.Economy.Finance.FormatPrice(costAfter)} a unit)");
+
+        int warehouseBefore = 0;
+        for (int i = 0; i < catalog.Count; i++) warehouseBefore += sim.Stock.WarehouseUnits(i);
+        long charges = sim.Finance.Today.Expense[(int)Core.Economy.LedgerCategory.DeliveryCharges];
+        (int cases, long cost, Core.Stock.StockError _) = sim.Stock.OrderToFill();
+        Check(cases > 0 && market.Deliveries.Count >= 2 && sim.Stock.TotalOnOrderUnits > 0,
+            $"ordered {cases} cases for {Core.Economy.Finance.Format(cost)} on {market.Deliveries.Count} deliveries");
+        Check(sim.Finance.Today.Expense[(int)Core.Economy.LedgerCategory.DeliveryCharges] > charges, "delivery charges were paid");
+        int nowInWarehouse = 0;
+        for (int i = 0; i < catalog.Count; i++) nowInWarehouse += sim.Stock.WarehouseUnits(i);
+        Check(nowInWarehouse <= warehouseBefore, "nothing has arrived yet");
+
+        await ClickButton("Market");
+        await Frames(4);
+        Check(_main.UI.Market.Visible, "the Market button opens the market screen");
+        if (_screenshotDir is not null) await Screenshot("11_market");
+        await ClickButton("Close");
+
+        // Three hours later the cash and carry's lorry is outside.
+        sim.AdvanceMinutes(Core.Economy.SupplierDef.SameDayMinutes + 2);
+        await Frames(4);
+        Core.Economy.Delivery? arrived = null;
+        foreach (Core.Economy.Delivery d in market.Deliveries)
+            if (d.Supplier == 1) arrived = d;
+        Check(arrived is not null && (arrived.Status == Core.Economy.DeliveryStatus.Arrived || arrived.Late), "the same-day delivery came (or was reported late)");
+        if (arrived is { Status: Core.Economy.DeliveryStatus.Arrived })
+        {
+            Check(_main.Deliveries.LorryShown && market.LorryPresent, "the lorry is drawn beside the plot");
+            Check(sim.Stock.TotalGoodsInUnits + sim.Staff.CarriedUnits > 0 && _main.UI.ToastText.Contains("delivery"), "its cases are at the delivery point and the news line says so");
+            if (_screenshotDir is not null) await Screenshot("11_delivery");
+            sim.AdvanceMinutes(120);
+            await Frames(3);
+            Check(sim.Staff.PutAwayUnitsToday > 0, $"{sim.Staff.PutAwayUnitsToday} units have been put away in the warehouse; {sim.Stock.TotalGoodsInUnits} still wait");
+        }
+
+        // The bank, and the finance screen.
+        await ClickButton("Finance");
+        await Frames(3);
+        Check(_main.UI.Finance.Visible, "the Finance button opens the finance screen");
+        balance = sim.Finance.Balance;
+        Core.Economy.LoanOffer offer = Core.Economy.LoanOffer.All[1];
+        Check(sim.Finance.TakeLoan(offer, sim.Clock.Day) is not null && sim.Finance.Balance == balance + offer.AmountPence, $"borrowed {Core.Economy.Finance.Format(offer.AmountPence)}");
+        await Frames(40);
+        if (_screenshotDir is not null) await Screenshot("11_finance");
+        await ClickButton("Close");
+        Check(market.Competitors.Count == 5 && market.MarketShare > 0.02 && market.MarketShare < 0.8, $"five competitors; the store has {market.MarketShare * 100:0}% of local shoppers");
+        Check(market.StartEvent("dairy_shortage", sim.Clock.Day) && _main.UI.ToastText.Contains("Dairy"), "a dairy shortage is announced");
+        await Frames(3);
+    }
+
     /// <summary>Milestone 5: hire a team; without cashiers the staffed tills stay shut.</summary>
     private async Task StaffChecks()
     {
@@ -408,6 +498,11 @@ public partial class SmokeTest : Node
         var reg = game.Assets.Core;
         var catalog = reg.Products;
         Check(catalog.Departments.Count == 20 && catalog.Count >= 700, $"the catalogue has {catalog.Count} products in {catalog.Departments.Count} departments");
+        long built = sim.Finance.Today.Expense[(int)Core.Economy.LedgerCategory.Construction];
+        Check(built > 0 && built == Core.Economy.BuildingValue.Of(b) && sim.Finance.Balance == sim.Settings.StartingMoneyPence - built,
+            $"the store cost {Core.Economy.Finance.Format(built)} to build, which is its value and what has left the bank");
+        // Stock arrives at once while the shelves are planned; real deliveries are tested afterwards.
+        sim.Market.InstantDeliveries = true;
 
         Place(reg.Equipment.IndexOf("cold_store_2000"), new CellPos(116, 40), Rotation.R0);
         Place(reg.Equipment.IndexOf("freezer_store_2000"), new CellPos(128, 40), Rotation.R0);
@@ -509,9 +604,9 @@ public partial class SmokeTest : Node
         }
 
         Check(ranged > 150 && full == ranged, $"{full} of {ranged} ranged products are fully stocked");
-        long spent = sim.Settings.StartingMoneyPence - sim.Finance.Balance;
-        Check(spent > 0 && spent == sim.Finance.Today.Expense[(int)Core.Economy.LedgerCategory.StockPurchases],
-            $"the stock cost {Core.Economy.Finance.Format(spent)} and the ledger agrees");
+        long spent = sim.Finance.Today.Expense[(int)Core.Economy.LedgerCategory.StockPurchases];
+        Check(spent > 0 && sim.Finance.Balance == sim.Settings.StartingMoneyPence - sim.Finance.Today.TotalExpense,
+            $"the stock cost {Core.Economy.Finance.Format(spent)} and the bank balance agrees with the ledger");
         await Frames(3);
         Check(DrawnTotal(sim) > 2000, $"{DrawnTotal(sim)} packs are drawn on the shelves");
 

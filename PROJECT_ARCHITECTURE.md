@@ -617,7 +617,7 @@ The Core library cannot see Godot `Resource`s, so at startup the bridge converts
 
 ---
 
-## 12. What exists today (Milestones 1 to 5)
+## 12. What exists today (Milestones 1 to 6)
 
 ### Core library (`src/SupermarketTycoon.Core`, no Godot reference)
 
@@ -634,6 +634,9 @@ The Core library cannot see Godot `Resource`s, so at startup the bridge converts
 | `ProductCatalog`, `ProductDef`, `DepartmentDef`, `SubgroupDef` | `Products/ProductCatalog.cs` | The product database, loaded and validated from one JSON file per department. EAN-13 helpers. |
 | `GameClock` | `Time/GameClock.cs` | Day, minute, speed (0, 1, 2, 4, 8), calendar date and season. Raises `DayStarted` at midnight. |
 | `Finance`, `DayLedger`, `LedgerCategory` | `Economy/Finance.cs` | Balance in pence and one ledger per day of income and expense by category. |
+| `MarketSystem`, `SupplierDef`, `MarketEventDef`, `Competitor`, `Delivery`, `MarketSnapshot` | `Economy/Market.cs` | Wholesale price levels, suppliers and contracts, orders grouped into deliveries, market events and news, competitors and the footfall that follows. |
+| `BuildingValue`, `DailyOverheads` | `Economy/Overheads.cs` | What the building cost, and the bills it runs up each day. |
+| `LoanOffer`, `Loan` | `Economy/Finance.cs` | Bank loans; `Finance` also holds the overdraft count and bankruptcy. |
 | `StoreStock`, `FixtureStock`, `ShelfFacing`, `StockResult` | `Stock/StoreStock.cs` | The only code that moves stock: shelf plans (facings), capacities from pack and shelf sizes, warehouse storage, ordering, restocking, taking from shelf, expiry, prices. |
 | `LotList`, `StockLot` | `Stock/StockLots.cs` | Quantities with use-by days, first in first out. |
 | `NavGrid`, `NavCell`, `FlowField` | `Navigation/NavGrid.cs` | The 0.5 m walking grid derived from the building, and cached shortest-path fields to any square. |
@@ -655,6 +658,8 @@ The Core library cannot see Godot `Resource`s, so at startup the bridge converts
 | `GroundView`, `FloorView`, `WallView`, `WallGeometry`, `ObjectView` | `Views` | Draw the plot, floors, walls and doors (with cutaway), and equipment. Listen to `BuildingModel` events. |
 | `BuildController`, `BuildTool`, `SelectTool`, `FloorTool`, `WallTool`, `OpeningTool`, `ObjectTool`, `PasteTool`, `ExpandPlotTool`, `ObjectGroup`, `PreviewLayer` | `Build` | Tool state machine, the seven tools, the clipboard, and all placement previews (pooled ghosts, so a whole group can be previewed). |
 | `CustomerView` | `Views` | Draws all customers with three MultiMeshes (bodies, heads, baskets); picks a customer under the mouse. |
+| `DeliveryView` | `Views` | The lorry beside the plot and the cases waiting at the delivery point. |
+| `MarketWindow`, `FinanceWindow` | `UI` | The market screen (suppliers, deliveries, events and news, competitors) and the finance screen (profit and cash, balance sheet and bills, loans). |
 | `StaffView` | `Views` | Draws staff on the premises in uniform colours with MultiMeshes; a loaded stacker carries a box. |
 | `StaffWindow` | `UI` | The staff screen: team, shifts, pay, training, dismissal, applicants and hiring. |
 | `CustomersWindow`, `CustomerCard` | `UI` | The customers screen and the card shown when a customer is clicked. |
@@ -745,3 +750,17 @@ Gzip-compressed JSON: `formatVersion`, `meta` (name, time, counts) and `building
 * Wages accrue in fractions of a penny per update and are posted to `LedgerCategory.Wages` in whole pence.
 * Cleanliness (0 to 100) lives on `CustomerSystem` because customers both cause and feel it; cleaners raise it through `Clean`.
 * Saves gain `staff` (employees with shift, days off, wage, skill, morale) and `cleanliness` in the `game` section. Positions are not saved: on loading, anyone whose shift is running walks in again.
+
+
+### Economy (Milestone 6)
+
+* **One price per product.** `StoreStock.CostPrice` stays the single wholesale price everything reads. `MarketSystem.RefreshCosts` sets it to catalogue cost × department price level × inflation × event factors × the chosen supplier's factor (× contract discount), every morning and whenever a supplier or event changes.
+* **Orders.** `StoreStock.OrderCases` checks storage and takes the money, then hands the order to `OrderRoute`. The market's route books it onto the open `Delivery` for that supplier (one per supplier per day; the same-day supplier keeps a lorry open for 30 minutes). With `OrderRoute` null (the instant-deliveries sandbox option) stock goes straight into the warehouse as before.
+* **Stock in transit is still counted.** `StoreStock` tracks units on order and units at the delivery point (`goods in`) per product. Both count against storage capacity and against `CasesToFill`, so nothing is ordered twice and nothing arrives without a place to go.
+* **Arrival.** `MarketSystem.Update` runs every simulation step. When a delivery is due it rolls the supplier's reliability (late by a day, or short with a refund), charges a small-order fee if under the minimum, and moves each line from on-order to goods-in with a use-by day shortened by the supplier's quality.
+* **Putting away.** `StaffSystem.WorkGoodsIn` sends a warehouse assistant (or an idle stacker) to `DeliveryCell`, loads up to 360 units of one temperature class, walks to the nearest reachable storage of that class and calls `StoreStock.PutAway`.
+* **Paying for building.** `ConstructionSystem` values the building before and after each command (`BuildingValue.Of`). A rise is charged and the command is rolled back if it cannot be paid; a fall refunds half. Each command remembers what it was charged, so undo and redo reverse the money exactly.
+* **The day's end.** `Simulation.OnDayStarted` charges `DailyOverheads` to the day just ended, runs `Finance.EndDay` (loan interest and capital, overdraft count, bankruptcy), opens the new ledger and then calls `MarketSystem.StartDay` (price drift, events, competitors).
+* **Profit.** `DayLedger.CostOfSales` is added at the till, so `NetProfit` is sales less the cost of what was sold less running costs. Stock purchases, construction and loan capital are cash movements only.
+* **Footfall.** `MarketSystem.RefreshDemand` compares the store's price index with the competitors' and multiplies in event effects; the result is `CustomerSystem.DemandFactor`, one multiplier on arrivals.
+* Save format 4 stores a `MarketSnapshot` (ids, not indices), loans, and goods-in lots.

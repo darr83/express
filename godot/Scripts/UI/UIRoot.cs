@@ -50,6 +50,15 @@ public partial class UIRoot : CanvasLayer
     private StaffWindow _staff = null!;
 
     public StaffWindow Staff => _staff;
+    private MarketWindow _market = null!;
+    private FinanceWindow _finance = null!;
+    private PanelContainer _toast = null!;
+    private Label _toastText = null!;
+    private double _toastLeft;
+    private ConfirmationDialog _bankrupt = null!;
+
+    public MarketWindow Market => _market;
+    public FinanceWindow Finance => _finance;
 
     public CustomersWindow Customers => _customers;
     public CustomerCard CustomerCard => _customerCard;
@@ -87,6 +96,40 @@ public partial class UIRoot : CanvasLayer
         _staff = new StaffWindow { Name = "StaffWindow" };
         _root.AddChild(_staff);
         _staff.Setup(this);
+
+        _market = new MarketWindow { Name = "MarketWindow" };
+        _root.AddChild(_market);
+        _market.Setup();
+
+        _finance = new FinanceWindow { Name = "FinanceWindow" };
+        _root.AddChild(_finance);
+        _finance.Setup();
+
+        // News and alerts appear briefly above the hint bar.
+        _toast = new PanelContainer { Name = "Toast", Visible = false, MouseFilter = Control.MouseFilterEnum.Ignore };
+        _toast.AnchorLeft = _toast.AnchorRight = 0.5f;
+        _toast.AnchorTop = _toast.AnchorBottom = 1f;
+        _toast.OffsetBottom = -44;
+        _toast.GrowHorizontal = Control.GrowDirection.Both;
+        _toast.GrowVertical = Control.GrowDirection.Begin;
+        _toast.AddThemeStyleboxOverride("panel", SolidPanel());
+        MarginContainer toastMargin = Margin(14, 6);
+        toastMargin.MouseFilter = Control.MouseFilterEnum.Ignore;
+        _toast.AddChild(toastMargin);
+        _toastText = new Label { MouseFilter = Control.MouseFilterEnum.Ignore };
+        toastMargin.AddChild(_toastText);
+        _root.AddChild(_toast);
+
+        _bankrupt = new ConfirmationDialog
+        {
+            Name = "Bankrupt", Title = "Bankrupt", OkButtonText = "Start a new store", CancelButtonText = "Carry on in sandbox mode",
+            DialogText = "The bank has called in its debts: the store has been beyond its overdraft for a week.\n\n" +
+                         "You can carry on with the debts written off and money no longer a limit, or start again.",
+        };
+        _bankrupt.Confirmed += () => GameRoot.Instance.NewGame(new GameSettings());
+        _bankrupt.Canceled += () => _sim.Finance.ContinueAsSandbox();
+        _bankrupt.VisibilityChanged += UpdateInputEnabled;
+        AddChild(_bankrupt);
 
         _customerCard = new CustomerCard { Name = "CustomerCard" };
         _root.AddChild(_customerCard);
@@ -138,6 +181,11 @@ public partial class UIRoot : CanvasLayer
         _fixture.Bind(sim);
         _customers.Bind(sim);
         _staff.Bind(sim);
+        _market.Bind(sim);
+        _finance.Bind(sim);
+        _sim.Market.NewsAdded += OnNews;
+        _sim.Market.DeliveryArrived += OnDelivery;
+        _sim.Finance.WentBankrupt += OnBankrupt;
         _customerCard.Bind(sim);
         OnHistoryChanged();
         RefreshViewButtons();
@@ -149,7 +197,37 @@ public partial class UIRoot : CanvasLayer
         if (_sim is not null) UnsubscribeSim();
     }
 
-    private void UnsubscribeSim() => _sim.Construction.HistoryChanged -= OnHistoryChanged;
+    private void UnsubscribeSim()
+    {
+        _sim.Construction.HistoryChanged -= OnHistoryChanged;
+        _sim.Market.NewsAdded -= OnNews;
+        _sim.Market.DeliveryArrived -= OnDelivery;
+        _sim.Finance.WentBankrupt -= OnBankrupt;
+    }
+
+    private void OnNews(Core.Economy.NewsItem item) => Toast(item.Text, item.Bad);
+
+    private void OnDelivery(Core.Economy.Delivery d) =>
+        Toast($"A delivery from {Core.Economy.SupplierDef.All[d.Supplier].Name} has arrived: {d.Cases} cases are at the delivery point.", false);
+
+    private void OnBankrupt()
+    {
+        _sim.Clock.SetSpeed(0);
+        _bankrupt.PopupCentered();
+    }
+
+    /// <summary>Shows a line of news above the hint bar for a few seconds.</summary>
+    public void Toast(string text, bool bad)
+    {
+        _toastText.Text = text;
+        _toastText.AddThemeColorOverride("font_color", bad ? new Color("#ffb4a8") : new Color("#e8f4e8"));
+        _toast.Visible = true;
+        _toast.ResetSize();
+        _toastLeft = 9;
+    }
+
+    /// <summary>The news line showing now, or an empty string (for automated tests).</summary>
+    public string ToastText => _toast.Visible ? _toastText.Text : "";
 
     // ---- top bar ----
 
@@ -195,22 +273,6 @@ public partial class UIRoot : CanvasLayer
         hud.AddChild(new Control { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, MouseFilter = Control.MouseFilterEnum.Ignore });
         _trade = new Label { MouseFilter = Control.MouseFilterEnum.Ignore };
         hud.AddChild(_trade);
-        hud.AddChild(MakeButton("Customers", "Today's customers, lost sales and what people are saying", () =>
-        {
-            if (_customers.Visible) _customers.Visible = false;
-            else _customers.Open();
-        }));
-        hud.AddChild(MakeButton("Products", "Prices, stock and ordering for every product", () =>
-        {
-            if (_products.Visible) _products.Visible = false;
-            else _products.Open();
-        }));
-        hud.AddChild(MakeButton("Staff", "Your team, their shifts and pay, and today's applicants", () =>
-        {
-            if (_staff.Visible) _staff.Visible = false;
-            else _staff.Open();
-        }));
-
         // Second row: file, editing and view controls.
         var row = new HBoxContainer();
         row.AddThemeConstantOverride("separation", 8);
@@ -239,8 +301,35 @@ public partial class UIRoot : CanvasLayer
         row.AddChild(MakeButton("⟳", "Rotate the view right (E)", () => _main.CameraRig.RotateView(1)));
 
         row.AddChild(new Control { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, MouseFilter = Control.MouseFilterEnum.Ignore });
-        _stats = new Label();
+        _stats = new Label { Modulate = new Color(1, 1, 1, 0.8f) };
         row.AddChild(_stats);
+        row.AddChild(new VSeparator());
+        row.AddChild(MakeButton("Customers", "Today's customers, lost sales and what people are saying", () =>
+        {
+            if (_customers.Visible) _customers.Visible = false;
+            else _customers.Open();
+        }));
+        row.AddChild(MakeButton("Products", "Prices, stock and ordering for every product", () =>
+        {
+            if (_products.Visible) _products.Visible = false;
+            else _products.Open();
+        }));
+        row.AddChild(MakeButton("Staff", "Your team, their shifts and pay, and today's applicants", () =>
+        {
+            if (_staff.Visible) _staff.Visible = false;
+            else _staff.Open();
+        }));
+
+        row.AddChild(MakeButton("Market", "Suppliers, deliveries, events in the trade and your competitors", () =>
+        {
+            if (_market.Visible) _market.Visible = false;
+            else _market.Open();
+        }));
+        row.AddChild(MakeButton("Finance", "Profit and loss, the balance sheet, the daily bills and bank loans", () =>
+        {
+            if (_finance.Visible) _finance.Visible = false;
+            else _finance.Open();
+        }));
     }
 
     public void RefreshViewButtons()
@@ -267,6 +356,12 @@ public partial class UIRoot : CanvasLayer
     public override void _Process(double delta)
     {
         if (_sim is null) return;
+        if (_toast.Visible)
+        {
+            _toastLeft -= delta;
+            if (_toastLeft <= 0) _toast.Visible = false;
+        }
+
         RefreshHud();
         _fixture.ShowFor(_main.Build.Tool is Build.SelectTool { Selection.Count: 1 } select ? select.Selection[0] : 0);
         if (!_statsDirty) return;
@@ -280,7 +375,7 @@ public partial class UIRoot : CanvasLayer
         foreach (PlacedOpening o in b.Openings.Values)
             if (b.DefOf(o).Kind == OpeningKind.Window) windows++;
         _stats.Text = $"Plot {b.WidthTiles} × {b.DepthTiles} m   Floor {floor} m²   Items {b.Objects.Count}";
-        _stats.TooltipText = $"{b.Openings.Count - windows} doors, {windows} windows";
+        _stats.TooltipText = $"{b.Openings.Count - windows} doors, {windows} windows. Building and equipment cost {Core.Economy.Finance.Format(Core.Economy.BuildingValue.Of(b))}.";
         _stats.MouseFilter = Control.MouseFilterEnum.Stop;
     }
 
@@ -301,8 +396,9 @@ public partial class UIRoot : CanvasLayer
         _trade.Text = _sim.Customers.Status == Core.Customers.TradingStatus.Open
             ? $"Open   {_sim.Customers.Customers.Count} in store   Reputation {_sim.Customers.Reputation:0}   Staff {_sim.Staff.OnDuty}"
             : TradingText(_sim.Customers, _sim);
-        _today.Text = $"Today +{Core.Economy.Finance.Format(finance.Today.TotalIncome)}  −{Core.Economy.Finance.Format(finance.Today.TotalExpense)}";
-        _today.TooltipText = "Money in and money out so far today";
+        long profit = finance.Today.NetProfit;
+        _today.Text = $"Today: sales {Core.Economy.Finance.Format(finance.Today.Income[(int)Core.Economy.LedgerCategory.Sales])}, profit {Core.Economy.Finance.Format(profit)}";
+        _today.TooltipText = $"Money in so far today {Core.Economy.Finance.Format(finance.Today.TotalIncome)}, money out {Core.Economy.Finance.Format(finance.Today.TotalExpense)}. Profit is sales less what the goods cost and the day's running costs.";
     }
 
     /// <summary>Whether the store is trading, and if not, why not.</summary>
@@ -407,7 +503,7 @@ public partial class UIRoot : CanvasLayer
     public void ShowStatus(string text, bool isError = false) => OnMessage(text, isError);
 
     private void UpdateInputEnabled() =>
-        _main.Build.InputEnabled = !_saveLoad.Visible && !_confirm.Visible && !_notice.Visible && !_prompt.Visible;
+        _main.Build.InputEnabled = !_saveLoad.Visible && !_confirm.Visible && !_notice.Visible && !_prompt.Visible && !_bankrupt.Visible;
 
     // ---- helpers ----
 

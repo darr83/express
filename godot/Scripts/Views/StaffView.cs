@@ -24,6 +24,7 @@ public partial class StaffView : Node3D
         StaffRole.ShelfStacker => new Color("#1f3a6e"),
         StaffRole.Cleaner => new Color("#6b6f7a"),
         StaffRole.Manager => new Color("#1c1c22"),
+        StaffRole.WarehouseAssistant => new Color("#d9731a"),
         _ => new Color("#5a3d7a"),
     };
 

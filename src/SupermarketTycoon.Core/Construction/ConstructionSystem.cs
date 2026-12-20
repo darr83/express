@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using SupermarketTycoon.Core.Building;
 using SupermarketTycoon.Core.Common;
+using SupermarketTycoon.Core.Economy;
 
 namespace SupermarketTycoon.Core.Construction;
 
@@ -17,7 +18,67 @@ public sealed class ConstructionSystem
     private readonly LinkedList<IBuildCommand> _undo = new();
     private readonly Stack<IBuildCommand> _redo = new();
 
-    public ConstructionSystem(BuildingModel model) => _model = model;
+    private readonly Finance? _finance;
+    private readonly Dictionary<IBuildCommand, long> _charged = new();
+
+    /// <summary>Share of the purchase price given back when something is removed.</summary>
+    public const double ResaleShare = 0.5;
+
+    /// <param name="finance">Where building work is paid from. Null builds for nothing (tests of the rules alone).</param>
+    public ConstructionSystem(BuildingModel model, Finance? finance = null)
+    {
+        _model = model;
+        _finance = finance;
+    }
+
+    /// <summary>Sandbox option: building costs nothing.</summary>
+    public bool FreeConstruction { get; set; }
+
+    /// <summary>What the last successful command cost (negative for money given back).</summary>
+    public long LastCostPence { get; private set; }
+
+    /// <summary>
+    /// Runs a command and settles up. A change that adds value is paid for in full, and refused if there
+    /// is not the money. A change that takes value away gives part of it back.
+    /// </summary>
+    private PlacementResult Run(IBuildCommand command)
+    {
+        if (_finance is null || FreeConstruction)
+        {
+            LastCostPence = 0;
+            return command.Execute(_model);
+        }
+
+        long before = BuildingValue.Of(_model);
+        PlacementResult result = command.Execute(_model);
+        if (!result.Ok) return result;
+        long delta = BuildingValue.Of(_model) - before;
+        if (delta > 0)
+        {
+            if (!_finance.TrySpend(LedgerCategory.Construction, delta))
+            {
+                command.Undo(_model);
+                return PlacementError.NotEnoughMoney;
+            }
+        }
+        else if (delta < 0)
+        {
+            delta = -(long)Math.Round(-delta * ResaleShare);
+            _finance.Refund(LedgerCategory.Construction, -delta);
+        }
+
+        _charged[command] = delta;
+        LastCostPence = delta;
+        return result;
+    }
+
+    /// <summary>Reverses the money side of a command exactly.</summary>
+    private void Unsettle(IBuildCommand command)
+    {
+        if (_finance is null || !_charged.Remove(command, out long delta)) return;
+        if (delta > 0) _finance.Refund(LedgerCategory.Construction, delta);
+        else if (delta < 0) _finance.Spend(LedgerCategory.Construction, -delta);
+    }
 
     public bool CanUndo => _undo.Count > 0;
     public bool CanRedo => _redo.Count > 0;
@@ -30,11 +91,17 @@ public sealed class ConstructionSystem
     /// <summary>Validates and runs a command. On success it becomes the newest undo step.</summary>
     public PlacementResult Execute(IBuildCommand command)
     {
-        PlacementResult result = command.Execute(_model);
+        PlacementResult result = Run(command);
         if (!result.Ok) return result;
 
         _undo.AddLast(command);
-        if (_undo.Count > MaxHistory) _undo.RemoveFirst();
+        if (_undo.Count > MaxHistory)
+        {
+            _charged.Remove(_undo.First!.Value);
+            _undo.RemoveFirst();
+        }
+
+        foreach (IBuildCommand dropped in _redo) _charged.Remove(dropped);
         _redo.Clear();
         HistoryChanged?.Invoke();
         return result;
@@ -46,6 +113,7 @@ public sealed class ConstructionSystem
         IBuildCommand command = _undo.Last.Value;
         _undo.RemoveLast();
         command.Undo(_model);
+        Unsettle(command);
         _redo.Push(command);
         HistoryChanged?.Invoke();
         return true;
@@ -55,7 +123,7 @@ public sealed class ConstructionSystem
     {
         if (_redo.Count == 0) return false;
         IBuildCommand command = _redo.Pop();
-        PlacementResult result = command.Execute(_model);
+        PlacementResult result = Run(command);
         if (result.Ok) _undo.AddLast(command);
         HistoryChanged?.Invoke();
         return result.Ok;
@@ -63,6 +131,7 @@ public sealed class ConstructionSystem
 
     public void ClearHistory()
     {
+        _charged.Clear();
         _undo.Clear();
         _redo.Clear();
         HistoryChanged?.Invoke();

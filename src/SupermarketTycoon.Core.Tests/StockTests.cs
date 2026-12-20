@@ -123,7 +123,7 @@ public class StockTests
     [Fact]
     public void WithoutMoneyNothingIsOrdered()
     {
-        Simulation sim = new(TestWorld.Registry(), new GameSettings { PlotWidthTiles = 20, PlotDepthTiles = 20, StartingMoneyPence = 100 });
+        Simulation sim = new(TestWorld.Registry(), new GameSettings { PlotWidthTiles = 20, PlotDepthTiles = 20, StartingMoneyPence = 100, FreeConstruction = true, InstantDeliveries = true });
         Assert.True(sim.Construction.Execute(new PaintFloorCommand(new TileRect(0, 0, 20, 20), 0)).Ok);
         Assert.True(sim.Construction.Execute(new PlaceObjectCommand(TestWorld.Racking, new CellPos(8, 8), Rotation.R0)).Ok);
         Assert.Equal(StockError.NotEnoughMoney, sim.Stock.OrderCases(0, 1).Error);
@@ -148,7 +148,8 @@ public class StockTests
         sim.AdvanceMinutes(GameClock.MinutesPerDay * 6);        // day 9: the first delivery is out of date
         Assert.Equal(6, sim.Stock.ShelfUnits(milk));
         Assert.Equal(2, sim.Stock.WastedUnits);
-        Assert.Equal(2 * 80, sim.Finance.History.Sum(d => d.Expense[(int)LedgerCategory.Waste]));
+        // Written off at the wholesale price of the day, which moves a little from the catalogue's 80p.
+        Assert.InRange(sim.Finance.History.Sum(d => d.Expense[(int)LedgerCategory.Waste]), 2 * 68, 2 * 92);
     }
 
     [Fact]

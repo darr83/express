@@ -21,10 +21,16 @@ public sealed record GameSettings
     public int PlotDepthTiles { get; init; } = 32;
 
     /// <summary>Money in the bank at the start, in pence.</summary>
-    public long StartingMoneyPence { get; init; } = 75_000_00;
+    public long StartingMoneyPence { get; init; } = 250_000_00;
 
     /// <summary>Sandbox option: build and buy without limit.</summary>
     public bool UnlimitedMoney { get; init; }
+
+    /// <summary>Sandbox option: building, equipment and land cost nothing.</summary>
+    public bool FreeConstruction { get; init; }
+
+    /// <summary>Sandbox option: stock ordered arrives in the warehouse at once.</summary>
+    public bool InstantDeliveries { get; init; }
 
     /// <summary>Seed for everything random in the game. The same seed and the same actions give the same game.</summary>
     public int Seed { get; init; } = 20270104;
@@ -49,13 +55,15 @@ public sealed class Simulation
         Settings = settings ?? new GameSettings { PlotWidthTiles = building.WidthTiles, PlotDepthTiles = building.DepthTiles };
         Registry = registry;
         Building = building;
-        Construction = new ConstructionSystem(building);
         Clock = new GameClock();
         Finance = new Finance(Settings.StartingMoneyPence, Settings.UnlimitedMoney);
+        Construction = new ConstructionSystem(building, Finance) { FreeConstruction = Settings.FreeConstruction };
         Stock = new StoreStock(building, registry.Products, Clock, Finance);
         Nav = new NavGrid(building);
         Customers = new CustomerSystem(building, Nav, Stock, Finance, Clock, Settings.Seed);
         Staff = new StaffSystem(building, Nav, Stock, Finance, Clock, Customers, Settings.Seed);
+        Market = new MarketSystem(registry.Products, Stock, Finance, Clock, Customers, Settings.Seed) { InstantDeliveries = Settings.InstantDeliveries };
+        Staff.Market = Market;
         Clock.DayStarted += OnDayStarted;
     }
 
@@ -69,9 +77,9 @@ public sealed class Simulation
         Settings = previous.Settings with { PlotWidthTiles = building.WidthTiles, PlotDepthTiles = building.DepthTiles };
         Registry = previous.Registry;
         Building = building;
-        Construction = new ConstructionSystem(building);
         Clock = previous.Clock;
         Finance = previous.Finance;
+        Construction = new ConstructionSystem(building, Finance) { FreeConstruction = previous.Construction.FreeConstruction };
         Stock = new StoreStock(building, Registry.Products, Clock, Finance);
         previous.Customers.ClearCustomers(returnBaskets: true);
         previous.Staff.ClearFloor();
@@ -89,6 +97,9 @@ public sealed class Simulation
         };
         Staff = new StaffSystem(building, Nav, Stock, Finance, Clock, Customers, Settings.Seed + Clock.Day + 1);
         Staff.AdoptTeam(previous.Staff);
+        Market = new MarketSystem(Registry.Products, Stock, Finance, Clock, Customers, Settings.Seed + Clock.Day + 1);
+        Market.Adopt(previous.Market);
+        Staff.Market = Market;
         Clock.DayStarted += OnDayStarted;
     }
 
@@ -99,6 +110,10 @@ public sealed class Simulation
     public NavGrid Nav { get; }
     public CustomerSystem Customers { get; }
     public StaffSystem Staff { get; }
+    public MarketSystem Market { get; }
+
+    /// <summary>The bills for one day at the store as it stands.</summary>
+    public DailyOverheads Overheads => DailyOverheads.For(Building);
 
     /// <summary>
     /// Advances the whole simulation by a slice of real time, scaled by the game speed. Called once per
@@ -120,6 +135,7 @@ public sealed class Simulation
             double slice = Math.Min(step, minutes);
             minutes -= slice;
             Clock.AdvanceMinutes(slice);
+            Market.Update(slice);
             Staff.Update(slice);
             Customers.Update(slice);
         }
@@ -127,7 +143,15 @@ public sealed class Simulation
 
     private void OnDayStarted(int day)
     {
+        // The day that has just ended pays its bills before the books are closed.
+        DailyOverheads bills = Overheads;
+        Finance.Spend(LedgerCategory.Rent, bills.RentPence);
+        Finance.Spend(LedgerCategory.BusinessRates, bills.RatesPence);
+        Finance.Spend(LedgerCategory.Utilities, bills.UtilitiesPence);
+        Finance.Spend(LedgerCategory.Insurance, bills.InsurancePence);
+        Finance.EndDay();
         Finance.StartDay(day);
+        Market.StartDay(day);
         Customers.StartDay();
         Staff.StartDay();
         Stock.RemoveExpired(day);
@@ -142,6 +166,14 @@ public sealed class Simulation
     /// </summary>
     public Simulation WithExpandedPlot(int addLowX, int addHighX, int addLowZ, int addHighZ) =>
         new(this, Building.Expanded(addLowX, addHighX, addLowZ, addHighZ));
+
+    /// <summary>What the extra land would cost. Nothing when construction is free.</summary>
+    public long ExpansionCost(int addLowX, int addHighX, int addLowZ, int addHighZ)
+    {
+        if (Construction.FreeConstruction) return 0;
+        int width = Building.WidthTiles + addLowX + addHighX, depth = Building.DepthTiles + addLowZ + addHighZ;
+        return BuildingValue.LandCost(width * depth - Building.WidthTiles * Building.DepthTiles);
+    }
 
     public DefinitionRegistry Registry { get; }
     public BuildingModel Building { get; }
