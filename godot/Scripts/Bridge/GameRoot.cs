@@ -1,0 +1,89 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using Godot;
+using SupermarketTycoon.Assets;
+using SupermarketTycoon.Core;
+using SupermarketTycoon.Core.Persistence;
+using SupermarketTycoon.Persistence;
+
+namespace SupermarketTycoon.Bridge;
+
+/// <summary>
+/// The single autoload. Owns the content registry and the current <see cref="Simulation"/>, and is the
+/// place where a game is started, saved and loaded. Views and UI read the simulation from here and
+/// re-bind when <see cref="SimulationReplaced"/> fires.
+/// </summary>
+public partial class GameRoot : Node
+{
+    public static GameRoot Instance { get; private set; } = null!;
+
+    public AssetRegistry Assets { get; private set; } = null!;
+    public Simulation Sim { get; private set; } = null!;
+
+    /// <summary>Name of the store, shown in the interface and stored in saves.</summary>
+    public string StoreName { get; set; } = "My Supermarket";
+
+    /// <summary>True when the building has changed since it was last saved, loaded or created.</summary>
+    public bool HasUnsavedChanges { get; private set; }
+
+    /// <summary>Raised after a new game is started or a save is loaded.</summary>
+    public event Action? SimulationReplaced;
+
+    public override void _EnterTree()
+    {
+        Instance = this;
+        InputSetup.EnsureActions();
+        Assets = AssetRegistry.Load();
+        Adopt(new Simulation(Assets.Core, new GameSettings()));
+    }
+
+    public void NewGame(GameSettings settings)
+    {
+        StoreName = "My Supermarket";
+        Adopt(new Simulation(Assets.Core, settings));
+        SimulationReplaced?.Invoke();
+    }
+
+    /// <summary>Saves the current game to a slot. Returns an error message, or null on success.</summary>
+    public string? SaveToSlot(int slot, string name)
+    {
+        try
+        {
+            StoreName = string.IsNullOrWhiteSpace(name) ? StoreName : name.Trim();
+            SaveSlotService.Write(slot, SaveSystem.Save(Sim, StoreName, DateTime.UtcNow));
+            HasUnsavedChanges = false;
+            return null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            GD.PushError($"Save failed: {e}");
+            return $"The game could not be saved: {e.Message}";
+        }
+    }
+
+    /// <summary>Loads a slot. Returns an error message (null on success) and any warnings about dropped content.</summary>
+    public (string? Error, IReadOnlyList<string> Warnings) LoadFromSlot(int slot)
+    {
+        try
+        {
+            LoadResult result = SaveSystem.Load(SaveSlotService.Read(slot), Assets.Core);
+            StoreName = string.IsNullOrWhiteSpace(result.Meta.Name) ? "My Supermarket" : result.Meta.Name;
+            Adopt(result.Simulation);
+            SimulationReplaced?.Invoke();
+            return (null, result.Warnings);
+        }
+        catch (Exception e) when (e is SaveFormatException or IOException or UnauthorizedAccessException)
+        {
+            GD.PushError($"Load failed: {e}");
+            return (e is SaveFormatException ? e.Message : $"The save could not be read: {e.Message}", Array.Empty<string>());
+        }
+    }
+
+    private void Adopt(Simulation sim)
+    {
+        Sim = sim;
+        HasUnsavedChanges = false;
+        sim.Construction.HistoryChanged += () => HasUnsavedChanges = true;
+    }
+}

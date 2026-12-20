@@ -1,0 +1,174 @@
+using System.Collections.Generic;
+using Godot;
+using SupermarketTycoon.Assets;
+using SupermarketTycoon.Bridge;
+using SupermarketTycoon.Camera;
+using SupermarketTycoon.Core;
+using SupermarketTycoon.Core.Building;
+using SupermarketTycoon.Core.Common;
+
+namespace SupermarketTycoon.Views;
+
+public enum WallViewMode
+{
+    /// <summary>Walls between the camera and the interior are lowered so the inside is always visible.</summary>
+    Cutaway,
+
+    /// <summary>All walls at full height.</summary>
+    Up,
+
+    /// <summary>All walls lowered to stubs.</summary>
+    Down,
+}
+
+/// <summary>
+/// Draws walls (one MultiMesh, coloured per segment by material) and the doors and windows set into them.
+/// </summary>
+public partial class WallView : Node3D
+{
+    /// <summary>Height of a lowered wall in metres.</summary>
+    private const float StubHeight = 0.25f;
+
+    private MultiMeshInstance3D _instance = null!;
+    private MultiMesh _multiMesh = null!;
+    private Node3D _openingsRoot = null!;
+    private AssetRegistry _assets = null!;
+    private IsometricCameraRig _camera = null!;
+    private BuildingModel? _building;
+    private bool _dirty;
+    private WallViewMode _mode = WallViewMode.Cutaway;
+
+    public WallViewMode Mode
+    {
+        get => _mode;
+        set
+        {
+            _mode = value;
+            _dirty = true;
+        }
+    }
+
+    public override void _Ready()
+    {
+        _multiMesh = new MultiMesh
+        {
+            TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
+            UseColors = true,
+        };
+        _instance = new MultiMeshInstance3D
+        {
+            Name = "WallSegments",
+            Multimesh = _multiMesh,
+            MaterialOverride = new StandardMaterial3D { VertexColorUseAsAlbedo = true, Roughness = 0.9f },
+        };
+        AddChild(_instance);
+        _openingsRoot = new Node3D { Name = "Openings" };
+        AddChild(_openingsRoot);
+    }
+
+    public void Bind(Simulation sim, AssetRegistry assets, IsometricCameraRig camera)
+    {
+        Unsubscribe();
+        _assets = assets;
+        _multiMesh.Mesh = assets.WallMesh;
+        _building = sim.Building;
+        _building.WallsChanged += MarkDirty;
+        _building.FloorChanged += OnFloorChanged;
+        if (_camera != camera)
+        {
+            _camera = camera;
+            _camera.ViewRotated += MarkDirty;
+        }
+
+        _dirty = true;
+    }
+
+    public override void _ExitTree() => Unsubscribe();
+
+    private void Unsubscribe()
+    {
+        if (_building is null) return;
+        _building.WallsChanged -= MarkDirty;
+        _building.FloorChanged -= OnFloorChanged;
+    }
+
+    private void MarkDirty() => _dirty = true;
+
+    // Which walls are cut away depends on where the floors are.
+    private void OnFloorChanged(TileRect rect) => _dirty = true;
+
+    public override void _Process(double delta)
+    {
+        if (!_dirty || _building is null) return;
+        _dirty = false;
+        Rebuild(_building);
+    }
+
+    /// <summary>True if the wall on this edge should be drawn lowered.</summary>
+    public bool IsLowered(BuildingModel b, EdgePos e)
+    {
+        switch (_mode)
+        {
+            case WallViewMode.Up: return false;
+            case WallViewMode.Down: return true;
+        }
+
+        // Cutaway: lower the wall if the tile behind it, as seen from the camera, has a floor.
+        (int sx, int sz) = _camera.ViewSigns;
+        int sign = e.Axis == EdgeAxis.X ? sz : sx;
+        return b.HasFloor(sign > 0 ? e.PositiveTile : e.NegativeTile);
+    }
+
+    private void Rebuild(BuildingModel b)
+    {
+        // Wall segments, leaving out the ones replaced by a door or window.
+        var segments = new List<(EdgePos Edge, WallSegment Wall)>(b.Walls.Count);
+        foreach ((EdgePos e, WallSegment w) in b.Walls)
+            if (b.GetOpeningAt(e) is null) segments.Add((e, w));
+
+        _multiMesh.InstanceCount = segments.Count;
+        for (int i = 0; i < segments.Count; i++)
+        {
+            (EdgePos e, WallSegment w) = segments[i];
+            float scale = IsLowered(b, e) ? StubHeight / GridConstants.WallHeight : 1f;
+            _multiMesh.SetInstanceTransform(i, CoordinateMapper.EdgeTransform(e, scale));
+            _multiMesh.SetInstanceColor(i, _assets.WallColor(w.MaterialIndex).SrgbToLinear());
+        }
+
+        // Doors and windows. There are few of them, so they are simply rebuilt.
+        foreach (Node child in _openingsRoot.GetChildren()) child.QueueFree();
+        foreach (PlacedOpening o in b.Openings.Values)
+        {
+            OpeningDefinition def = _assets.Opening(o.DefIndex);
+            var node = def.Scene!.Instantiate<Node3D>();
+            node.Transform = CoordinateMapper.OpeningTransform(o.Start, def.SpanTiles, o.Flipped);
+            _openingsRoot.AddChild(node);
+
+            // The piece of wall above the door follows the wall: same finish, hidden when the wall is lowered.
+            if (node.FindChild("Lintel", true, false) is MeshInstance3D lintel)
+            {
+                lintel.Visible = !IsLowered(b, o.Start);
+                if (b.TryGetWall(o.Start, out WallSegment wall))
+                    lintel.MaterialOverride = new StandardMaterial3D { AlbedoColor = _assets.WallColor(wall.MaterialIndex), Roughness = 0.9f };
+            }
+        }
+    }
+
+    /// <summary>The opening under a ray, if any, with the distance along the ray.</summary>
+    public (PlacedOpening Opening, float Distance)? Pick(Vector3 origin, Vector3 direction)
+    {
+        if (_building is null) return null;
+        (PlacedOpening, float)? best = null;
+        foreach (PlacedOpening o in _building.Openings.Values)
+        {
+            int span = _assets.Opening(o.DefIndex).SpanTiles;
+            const float t = 0.15f, h = 2.1f;
+            Vector3 min = o.Start.Axis == EdgeAxis.X ? new Vector3(o.Start.X, 0, o.Start.Z - t) : new Vector3(o.Start.X - t, 0, o.Start.Z);
+            Vector3 max = o.Start.Axis == EdgeAxis.X ? new Vector3(o.Start.X + span, h, o.Start.Z + t) : new Vector3(o.Start.X + t, h, o.Start.Z + span);
+            float? hit = CoordinateMapper.RayBox(origin, direction, min, max);
+            if (hit is not null && (best is null || hit.Value < best.Value.Item2)) best = (o, hit.Value);
+        }
+
+        return best;
+    }
+}
