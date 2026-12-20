@@ -3,6 +3,7 @@ using SupermarketTycoon.Bridge;
 using SupermarketTycoon.Core;
 using SupermarketTycoon.Core.Building;
 using SupermarketTycoon.Core.Common;
+using SupermarketTycoon.Core.Definitions;
 using SupermarketTycoon.Views;
 
 namespace SupermarketTycoon.UI;
@@ -22,6 +23,10 @@ public partial class UIRoot : CanvasLayer
     private Button _redo = null!;
     private Button _walls = null!;
     private Button _grid = null!;
+    private Button _zones = null!;
+    private ConfirmationDialog _prompt = null!;
+    private LineEdit _promptEdit = null!;
+    private System.Action<string>? _onPrompt;
     private Label _toolTitle = null!;
     private Label _toolHint = null!;
     private Label _message = null!;
@@ -45,7 +50,7 @@ public partial class UIRoot : CanvasLayer
 
         _buildMenu = new BuildMenu { Name = "BuildMenu" };
         _root.AddChild(_buildMenu);
-        _buildMenu.Setup(main.Build, GameRoot.Instance.Assets);
+        _buildMenu.Setup(main.Build, GameRoot.Instance.Assets, main.Thumbnails, this);
 
         _saveLoad = new SaveLoadDialog { Name = "SaveLoadDialog" };
         _root.AddChild(_saveLoad);
@@ -60,6 +65,18 @@ public partial class UIRoot : CanvasLayer
         _notice = new AcceptDialog { Name = "Notice", Title = "Supermarket Tycoon" };
         _notice.VisibilityChanged += UpdateInputEnabled;
         AddChild(_notice);
+
+        _prompt = new ConfirmationDialog { Name = "Prompt", Title = "Supermarket Tycoon", MinSize = new Vector2I(360, 0) };
+        _promptEdit = new LineEdit { MaxLength = 40, CustomMinimumSize = new Vector2(320, 0) };
+        _prompt.AddChild(_promptEdit);
+        _prompt.RegisterTextEnter(_promptEdit);
+        _prompt.Confirmed += () =>
+        {
+            string text = _promptEdit.Text.Trim();
+            if (text.Length > 0) _onPrompt?.Invoke(text);
+        };
+        _prompt.VisibilityChanged += UpdateInputEnabled;
+        AddChild(_prompt);
 
         main.Build.ToolChanged += RefreshTool;
         main.Build.MessageChanged += OnMessage;
@@ -112,11 +129,15 @@ public partial class UIRoot : CanvasLayer
         row.AddChild(_undo);
         row.AddChild(_redo);
         row.AddChild(new VSeparator());
+        row.AddChild(MakeButton("Expand plot", "Add more land to one side of the plot", () => _main.Build.SetTool(new Build.ExpandPlotTool())));
+        row.AddChild(new VSeparator());
 
         _walls = MakeButton("Walls", "Change how walls are shown (Tab)", () => _main.CycleWallMode());
         _grid = MakeButton("Grid", "Show or hide the grid (G)", () => _main.SetGridVisible(!_main.GridVisible));
+        _zones = MakeButton("Zones", "Show or hide zones and room names", () => _main.SetZonesVisible(!_main.Zones.Shown));
         row.AddChild(_walls);
         row.AddChild(_grid);
+        row.AddChild(_zones);
         row.AddChild(MakeButton("⟲", "Rotate the view left (Q)", () => _main.CameraRig.RotateView(-1)));
         row.AddChild(MakeButton("⟳", "Rotate the view right (E)", () => _main.CameraRig.RotateView(1)));
 
@@ -134,6 +155,7 @@ public partial class UIRoot : CanvasLayer
             _ => "Walls: Down",
         };
         _grid.Text = _main.GridVisible ? "Grid: On" : "Grid: Off";
+        _zones.Text = _main.Zones.Shown ? "Zones: On" : "Zones: Off";
     }
 
     private void OnHistoryChanged()
@@ -154,7 +176,10 @@ public partial class UIRoot : CanvasLayer
         for (int z = 0; z < b.DepthTiles; z++)
             for (int x = 0; x < b.WidthTiles; x++)
                 if (b.HasFloor(new TilePos(x, z))) floor++;
-        _stats.Text = $"Plot {b.WidthTiles} × {b.DepthTiles} m    Floor {floor} m²    Walls {b.Walls.Count} m    Doors {b.Openings.Count}    Equipment {b.Objects.Count}";
+        int windows = 0;
+        foreach (PlacedOpening o in b.Openings.Values)
+            if (b.DefOf(o).Kind == OpeningKind.Window) windows++;
+        _stats.Text = $"Plot {b.WidthTiles} × {b.DepthTiles} m   Floor {floor} m²   Doors {b.Openings.Count - windows}   Windows {windows}   Items {b.Objects.Count}";
     }
 
     // ---- hint bar ----
@@ -222,6 +247,20 @@ public partial class UIRoot : CanvasLayer
         _confirm.PopupCentered();
     }
 
+    /// <summary>Asks the player for a short piece of text, such as a name. Nothing happens if they cancel or leave it empty.</summary>
+    public void PromptText(string title, string initial, System.Action<string> onAccepted)
+    {
+        _onPrompt = onAccepted;
+        _prompt.Title = title;
+        _promptEdit.Text = initial;
+        _prompt.PopupCentered();
+        _promptEdit.GrabFocus();
+        _promptEdit.SelectAll();
+    }
+
+    /// <summary>The text prompt window and its text box, for automated tests.</summary>
+    public (ConfirmationDialog Dialog, LineEdit Edit) Prompt => (_prompt, _promptEdit);
+
     public void Notify(string text)
     {
         _notice.DialogText = text;
@@ -231,7 +270,7 @@ public partial class UIRoot : CanvasLayer
     public void ShowStatus(string text, bool isError = false) => OnMessage(text, isError);
 
     private void UpdateInputEnabled() =>
-        _main.Build.InputEnabled = !_saveLoad.Visible && !_confirm.Visible && !_notice.Visible;
+        _main.Build.InputEnabled = !_saveLoad.Visible && !_confirm.Visible && !_notice.Visible && !_prompt.Visible;
 
     // ---- helpers ----
 

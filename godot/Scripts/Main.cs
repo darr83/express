@@ -23,6 +23,8 @@ public partial class Main : Node3D
     public FloorView Floors { get; private set; } = null!;
     public WallView Walls { get; private set; } = null!;
     public ObjectView Objects { get; private set; } = null!;
+    public ZoneView Zones { get; private set; } = null!;
+    public ThumbnailRenderer Thumbnails { get; private set; } = null!;
     public PreviewLayer Preview { get; private set; } = null!;
     public BuildController Build { get; private set; } = null!;
     public UIRoot UI { get; private set; } = null!;
@@ -50,6 +52,8 @@ public partial class Main : Node3D
         Floors = new FloorView { Name = "Floors" };
         Walls = new WallView { Name = "Walls" };
         Objects = new ObjectView { Name = "Objects" };
+        Zones = new ZoneView { Name = "Zones" };
+        Thumbnails = new ThumbnailRenderer { Name = "Thumbnails" };
         Preview = new PreviewLayer { Name = "Preview" };
         Build = new BuildController { Name = "BuildController" };
         UI = new UIRoot { Name = "UI" };
@@ -58,11 +62,13 @@ public partial class Main : Node3D
         AddChild(Floors);
         AddChild(Walls);
         AddChild(Objects);
+        AddChild(Zones);
+        AddChild(Thumbnails);
         AddChild(Preview);
         AddChild(Build);
         AddChild(UI);
 
-        Build.Setup(game.Assets, CameraRig, Preview, Objects, Walls);
+        Build.Setup(game.Assets, CameraRig, Preview, Objects, Walls, Zones);
         UI.Setup(this);
         game.SimulationReplaced += BindSimulation;
         BindSimulation();
@@ -80,6 +86,7 @@ public partial class Main : Node3D
         Floors.Bind(sim, game.Assets);
         Walls.Bind(sim, game.Assets, CameraRig);
         Objects.Bind(sim, game.Assets);
+        Zones.Bind(sim, CameraRig);
         Build.Bind(sim);
         CameraRig.FramePlot(sim.Building.WidthTiles, sim.Building.DepthTiles);
         UI.BindSimulation(sim);
@@ -108,6 +115,12 @@ public partial class Main : Node3D
             WallViewMode.Up => WallViewMode.Down,
             _ => WallViewMode.Cutaway,
         };
+        UI.RefreshViewButtons();
+    }
+
+    public void SetZonesVisible(bool visible)
+    {
+        Zones.Shown = visible;
         UI.RefreshViewButtons();
     }
 

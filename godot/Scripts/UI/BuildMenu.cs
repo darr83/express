@@ -3,7 +3,11 @@ using System.Collections.Generic;
 using Godot;
 using SupermarketTycoon.Assets;
 using SupermarketTycoon.Build;
+using SupermarketTycoon.Core.Building;
 using SupermarketTycoon.Core.Common;
+using SupermarketTycoon.Core.Construction;
+using SupermarketTycoon.Persistence;
+using SupermarketTycoon.Views;
 using SupermarketTycoon.Core.Definitions;
 
 namespace SupermarketTycoon.UI;
@@ -21,11 +25,21 @@ public partial class BuildMenu : Control
     private VBoxContainer _items = null!;
     private Label _itemsTitle = null!;
     private string? _openCategory;
+    private ThumbnailRenderer _thumbnails = null!;
+    private UIRoot _ui = null!;
 
-    public void Setup(BuildController build, AssetRegistry assets)
+    public void Setup(BuildController build, AssetRegistry assets, ThumbnailRenderer thumbnails, UIRoot ui)
     {
         _build = build;
         _assets = assets;
+        _thumbnails = thumbnails;
+        _ui = ui;
+        for (int i = 0; i < assets.Core.Equipment.Count; i++) thumbnails.Request(assets.Equipment(i).Scene);
+        for (int i = 0; i < assets.Core.Openings.Count; i++) thumbnails.Request(assets.Opening(i).Scene);
+        thumbnails.Updated += () =>
+        {
+            if (_openCategory is not null) OpenCategory(_openCategory);
+        };
         MouseFilter = MouseFilterEnum.Ignore;
         SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
 
@@ -46,7 +60,10 @@ public partial class BuildMenu : Control
         column.AddChild(new HSeparator());
         AddCategory(column, "floors", "Floors", "Lay or remove flooring");
         AddCategory(column, "walls", "Walls", "Build or remove walls");
-        AddCategory(column, "doors", "Doors", "Add doors to walls");
+        AddCategory(column, "paint", "Paint walls", "Give one side of a wall a different finish");
+        AddCategory(column, "doors", "Doors and windows", "Add doors and windows to walls");
+        AddCategory(column, "zones", "Zones", "Mark what each area is for");
+        AddCategory(column, "blueprints", "Blueprints", "Save part of a store and build it again anywhere");
         column.AddChild(new HSeparator());
 
         // One category per kind of equipment that actually has content.
@@ -76,7 +93,7 @@ public partial class BuildMenu : Control
     {
         if (_build.Tool is SelectTool) OpenCategory(null);
         foreach ((Button button, string key) in _categoryButtons)
-            button.ButtonPressed = key == (_openCategory ?? "select");
+            button.ButtonPressed = key == (_openCategory ?? (_build.Tool is SelectTool ? "select" : ""));
     }
 
     private void AddCategory(VBoxContainer column, string key, string text, string tooltip)
@@ -141,13 +158,50 @@ public partial class BuildMenu : Control
                 AddItem("Remove walls", "", null, () => new WallTool(-1));
                 break;
 
+            case "paint":
+                _itemsTitle.Text = "PAINT ONE SIDE OF A WALL";
+                for (int i = 0; i < _assets.Core.WallMaterials.Count; i++)
+                {
+                    int index = i;
+                    AddItem(_assets.Core.WallMaterials[i].DisplayName, "", _assets.WallColor(i), () => new WallPaintTool(index));
+                }
+
+                break;
+
+            case "zones":
+                _itemsTitle.Text = "ZONES";
+                foreach (ZoneType zone in ZoneInfo.All)
+                {
+                    ZoneType captured = zone;
+                    AddItem(ZoneInfo.Name(zone), "", ZoneView.ColorOf(zone), () => new ZoneTool(captured));
+                }
+
+                AddItem("Clear zone", "", null, () => new ZoneTool(ZoneType.None));
+                break;
+
+            case "blueprints":
+                _itemsTitle.Text = "BLUEPRINTS";
+                AddItem("Save an area as a blueprint", "", null, () => new BlueprintCaptureTool(OnBlueprintCaptured));
+                foreach (Blueprint blueprint in BlueprintService.List())
+                {
+                    Blueprint captured = blueprint;
+                    AddItem(blueprint.Name, $"{blueprint.Width} × {blueprint.Depth} m", null, () => new BlueprintTool(captured), null,
+                        () => _ui.Confirm($"Delete the blueprint '{captured.Name}'?", () =>
+                        {
+                            BlueprintService.Delete(captured.Name);
+                            if (_openCategory == "blueprints") OpenCategory("blueprints");
+                        }));
+                }
+
+                break;
+
             case "doors":
-                _itemsTitle.Text = "DOORS";
+                _itemsTitle.Text = "DOORS AND WINDOWS";
                 for (int i = 0; i < _assets.Core.Openings.Count; i++)
                 {
                     int index = i;
                     OpeningDef def = _assets.Core.Openings[i];
-                    AddItem(def.DisplayName, $"{def.SpanTiles} m wide", null, () => new OpeningTool(index));
+                    AddItem(def.DisplayName, $"{def.SpanTiles} m wide", null, () => new OpeningTool(index), _thumbnails.Get(_assets.Opening(i).Scene));
                 }
 
                 break;
@@ -161,20 +215,40 @@ public partial class BuildMenu : Control
                     if (def.Category != category) continue;
                     int index = i;
                     string size = $"{def.WidthCells * GridConstants.CellSize:0.##} × {def.DepthCells * GridConstants.CellSize:0.##} m";
-                    AddItem(def.DisplayName, size, null, () => new ObjectTool(index));
+                    AddItem(def.DisplayName, size, null, () => new ObjectTool(index), _thumbnails.Get(_assets.Equipment(i).Scene));
                 }
 
                 break;
         }
     }
 
-    private void AddItem(string text, string detail, Color? swatch, Func<BuildTool> createTool)
+    private void OnBlueprintCaptured(Blueprint blueprint)
+    {
+        _ui.PromptText("Name this blueprint", "", name =>
+        {
+            blueprint.Name = name;
+            string? error = BlueprintService.Save(blueprint);
+            if (error is not null)
+            {
+                _ui.Notify(error);
+                return;
+            }
+
+            _build.SetTool(new SelectTool());
+            OpenCategory("blueprints");
+            SyncButtons();
+            _build.ShowMessage($"Saved the blueprint '{name}'");
+        });
+    }
+
+    private void AddItem(string text, string detail, Color? swatch, Func<BuildTool> createTool, Texture2D? icon = null, Action? onDelete = null)
     {
         var button = new Button
         {
             FocusMode = FocusModeEnum.None,
-            CustomMinimumSize = new Vector2(250, 34),
+            CustomMinimumSize = new Vector2(270, icon is null ? 34 : 46),
             Alignment = HorizontalAlignment.Left,
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
         };
         button.Pressed += () => _build.SetTool(createTool());
 
@@ -184,6 +258,18 @@ public partial class BuildMenu : Control
         row.OffsetRight = -8;
         row.AddThemeConstantOverride("separation", 8);
         button.AddChild(row);
+
+        if (icon is not null)
+        {
+            row.AddChild(new TextureRect
+            {
+                Texture = icon,
+                ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+                StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+                CustomMinimumSize = new Vector2(42, 42),
+                MouseFilter = MouseFilterEnum.Ignore,
+            });
+        }
 
         if (swatch is not null)
         {
@@ -198,7 +284,24 @@ public partial class BuildMenu : Control
 
         row.AddChild(new Label { Text = text, SizeFlagsHorizontal = SizeFlags.ExpandFill, MouseFilter = MouseFilterEnum.Ignore });
         row.AddChild(new Label { Text = detail, Modulate = new Color(1, 1, 1, 0.55f), MouseFilter = MouseFilterEnum.Ignore });
-        _items.AddChild(button);
+        // Wide enough for its own text; the list then stretches every row to the widest.
+        // (Measured a frame later, once the labels are in the tree and know their fonts.)
+        float height = button.CustomMinimumSize.Y;
+        Callable.From(() =>
+        {
+            if (IsInstanceValid(button)) button.CustomMinimumSize = new Vector2(Mathf.Max(270f, row.GetCombinedMinimumSize().X + 20f), height);
+        }).CallDeferred();
+        if (onDelete is null)
+        {
+            _items.AddChild(button);
+            return;
+        }
+
+        var line = new HBoxContainer();
+        line.AddThemeConstantOverride("separation", 3);
+        line.AddChild(button);
+        line.AddChild(UIRoot.MakeButton("✕", $"Delete '{text}'", onDelete));
+        _items.AddChild(line);
     }
 
     private static string CategoryName(BuildCategory category) => category switch

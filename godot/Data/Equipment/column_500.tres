@@ -1,0 +1,19 @@
+[gd_resource type="Resource" script_class="EquipmentDefinition" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://Scripts/Assets/EquipmentDefinition.cs" id="1_script"]
+[ext_resource type="PackedScene" path="res://Scenes/Fixtures/Buildings/column_500.tscn" id="2_scene"]
+
+[resource]
+script = ExtResource("1_script")
+Id = "column_500"
+DisplayName = "Structural column"
+Category = 0
+SortOrder = 10
+Scene = ExtResource("2_scene")
+FootprintCells = Vector2i(2, 2)
+HeightM = 3.0
+ClearanceCells = 0
+BackClearanceCells = 0
+RequiresFloor = true
+Temperature = 0
+CostPence = 25000

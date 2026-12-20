@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="OpeningDefinition" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://Scripts/Assets/OpeningDefinition.cs" id="1_script"]
+[ext_resource type="PackedScene" path="res://Scenes/Fixtures/Buildings/window_2000.tscn" id="2_scene"]
+
+[resource]
+script = ExtResource("1_script")
+Id = "window_2000"
+DisplayName = "Window 2 m"
+Kind = 1
+SortOrder = 50
+Scene = ExtResource("2_scene")
+SpanTiles = 2
+ClearanceCells = 0
+CostPence = 55000

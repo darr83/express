@@ -1,0 +1,19 @@
+[gd_resource type="Resource" script_class="EquipmentDefinition" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://Scripts/Assets/EquipmentDefinition.cs" id="1_script"]
+[ext_resource type="PackedScene" path="res://Scenes/Fixtures/External/trolley_shelter_3000.tscn" id="2_scene"]
+
+[resource]
+script = ExtResource("1_script")
+Id = "trolley_shelter_3000"
+DisplayName = "Trolley shelter 3 m"
+Category = 11
+SortOrder = 20
+Scene = ExtResource("2_scene")
+FootprintCells = Vector2i(12, 8)
+HeightM = 2.3
+ClearanceCells = 4
+BackClearanceCells = 0
+RequiresFloor = false
+Temperature = 0
+CostPence = 250000

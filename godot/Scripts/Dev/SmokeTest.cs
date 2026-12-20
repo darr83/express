@@ -61,6 +61,8 @@ public partial class SmokeTest : Node
         BuildController build = _main.Build;
         var reg = game.Assets.Core;
 
+        for (int i = 0; i < 900 && !_main.Thumbnails.Idle; i++) await Frames(1);
+        Check(_main.Thumbnails.Idle && _main.Thumbnails.Get(game.Assets.Equipment(0).Scene) is not null, "build menu pictures were rendered");
         await RealInputChecks();
         BuildingModel b = game.Sim.Building;
 
@@ -81,6 +83,15 @@ public partial class SmokeTest : Node
         Click(new OpeningTool(reg.Openings.IndexOf("door_single")), new Vector3(28.05f, 0, 12.5f));
         Click(new OpeningTool(reg.Openings.IndexOf("door_double")), new Vector3(36.04f, 0, 10.2f));
         Check(b.Openings.Count == 3, $"door count was {b.Openings.Count}");
+
+        // --- windows, through the same tool ---
+        Click(new OpeningTool(reg.Openings.IndexOf("window_2000")), new Vector3(20.4f, 0, 20.05f));
+        Click(new OpeningTool(reg.Openings.IndexOf("window_2000")), new Vector3(24.4f, 0, 20.05f));
+        Click(new OpeningTool(reg.Openings.IndexOf("window_1000")), new Vector3(10.5f, 0, 20.05f));
+        Click(new OpeningTool(reg.Openings.IndexOf("window_1000")), new Vector3(8.02f, 0, 18.5f));
+        Check(b.Openings.Count == 7, $"door and window count was {b.Openings.Count}");
+        Click(new OpeningTool(reg.Openings.IndexOf("window_1000")), new Vector3(20.5f, 0, 20.05f));
+        Check(b.Openings.Count == 7, "a window cannot be put where there already is one");
 
         // --- equipment ---
         int single = reg.Equipment.IndexOf("gondola_single_1000");
@@ -105,8 +116,24 @@ public partial class SmokeTest : Node
         Place(reg.Equipment.IndexOf("checkout_kiosk_2000"), new CellPos(84, 66), Rotation.R270);
         Place(reg.Equipment.IndexOf("self_checkout_1000"), new CellPos(96, 72), Rotation.R180);
         Place(reg.Equipment.IndexOf("self_checkout_1000"), new CellPos(102, 72), Rotation.R180);
+        Check(b.Objects.Count == 8 + 15 + 5 + 2 + 4 + 1 + 4, $"equipment count was {b.Objects.Count}");
+
+        // --- the wider Milestone 2 range: stock room, shop floor extras and the pavement outside ---
+        int before = b.Objects.Count;
+        (string Id, int X, int Z, Rotation R)[] extras =
+        {
+            ("pallet_racking_2000", 116, 24, Rotation.R0), ("pallet_racking_2000", 124, 24, Rotation.R0),
+            ("industrial_shelving_1000", 132, 24, Rotation.R0), ("industrial_shelving_1000", 136, 24, Rotation.R0),
+            ("pallet_1000", 118, 62, Rotation.R0), ("pallet_1000", 124, 62, Rotation.R0), ("roll_cage_1000", 132, 62, Rotation.R0),
+            ("basket_stack_500", 40, 72, Rotation.R0), ("promo_stand_1000", 100, 46, Rotation.R0),
+            ("trolley_bay_2000", 80, 84, Rotation.R0), ("bench_2000", 104, 82, Rotation.R0),
+            ("plant_pot_500", 44, 82, Rotation.R0), ("plant_pot_500", 64, 82, Rotation.R0), ("litter_bin_500", 98, 82, Rotation.R0),
+            ("bollard_500", 40, 98, Rotation.R0), ("bollard_500", 48, 98, Rotation.R0), ("bollard_500", 56, 98, Rotation.R0),
+            ("bollard_500", 64, 98, Rotation.R0), ("cycle_rack_2000", 124, 98, Rotation.R0),
+        };
+        foreach ((string id, int x, int z, Rotation r) in extras) Place(reg.Equipment.IndexOf(id), new CellPos(x, z), r);
         int placed = b.Objects.Count;
-        Check(placed == 8 + 15 + 5 + 2 + 4 + 1 + 4, $"equipment count was {placed}");
+        Check(placed == before + extras.Length, $"placed {placed - before} of {extras.Length} extra items");
 
         // --- object tool: ghost, rotation, a valid and an invalid placement ---
         var objectTool = new ObjectTool(single);
@@ -146,6 +173,9 @@ public partial class SmokeTest : Node
         Check(b.Objects.ContainsKey(kiosk.Id), "undo restored the deleted counter till");
         build.SetTool(new SelectTool());
 
+        await ZoneAndBlueprintChecks();
+        b = game.Sim.Building;
+
         // --- views ---
         await Frames(4);
         if (_screenshotDir is not null) await Screenshot("1_cutaway");
@@ -163,7 +193,10 @@ public partial class SmokeTest : Node
         await Frames(60);
         if (_screenshotDir is not null) await Screenshot("5_close");
 
-        // --- save and load round trip through the real slot files ---
+        // --- a bigger plot, then save and load round trip through the real slot files ---
+        Check(game.ExpandPlot(0, 8, 0, 0) is null, "expanded the plot by 8 m");
+        b = game.Sim.Building;
+        int plotWidth = b.WidthTiles;
         int floors = CountFloors(b), walls = b.Walls.Count, doors = b.Openings.Count, objects = b.Objects.Count;
         string slotPath = Persistence.SaveSlotService.PathOf(Persistence.SaveSlotService.SlotCount);
         byte[]? previous = System.IO.File.Exists(slotPath) ? System.IO.File.ReadAllBytes(slotPath) : null;
@@ -179,6 +212,7 @@ public partial class SmokeTest : Node
             BuildingModel loaded = game.Sim.Building;
             Check(CountFloors(loaded) == floors && loaded.Walls.Count == walls && loaded.Openings.Count == doors && loaded.Objects.Count == objects,
                 "loaded store matches what was saved");
+            Check(loaded.WidthTiles == plotWidth, $"the enlarged plot was restored ({loaded.WidthTiles} m wide)");
             Check(game.StoreName == "Smoke test store", "store name restored");
             await Frames(4);
             if (_screenshotDir is not null) await Screenshot("6_reloaded");
@@ -203,11 +237,11 @@ public partial class SmokeTest : Node
         await ClickButton("Grey vinyl");
         Check(_main.Build.Tool is FloorTool, "build menu selected the floor tool");
 
-        Vector2 from = ScreenOf(new Vector3(2.5f, 0, 2.5f)), to = ScreenOf(new Vector3(5.5f, 0, 4.5f));
+        Vector2 from = ScreenOf(new Vector3(2.5f, 0, 2.5f)), to = ScreenOf(new Vector3(9.5f, 0, 7.5f));
         await Mouse(from, MouseButton.Left, true);
         await MouseMove(to);
         await Mouse(to, MouseButton.Left, false);
-        Check(b.HasFloor(new TilePos(2, 2)) && b.HasFloor(new TilePos(5, 4)) && !b.HasFloor(new TilePos(6, 4)), "dragging with the mouse laid a 4 x 3 m floor");
+        Check(b.HasFloor(new TilePos(2, 2)) && b.HasFloor(new TilePos(9, 7)) && !b.HasFloor(new TilePos(10, 7)), "dragging with the mouse laid an 8 x 6 m floor");
 
         await ClickButton("Shelving");
         if (_screenshotDir is not null) await Screenshot("0_build_menu");
@@ -243,9 +277,203 @@ public partial class SmokeTest : Node
         await Key(Godot.Key.Escape);
         Check(_main.Build.InputEnabled, "Esc closed the save window");
 
+        await GroupChecks();
+        await ExpandChecks();
+
         // Start the scripted build from a clean plot.
         game.NewGame(new GameSettings());
         await Frames(2);
+    }
+
+    /// <summary>Zones and rooms, painting one side of a wall, and saving and placing a blueprint.</summary>
+    private async Task ZoneAndBlueprintChecks()
+    {
+        GameRoot game = GameRoot.Instance;
+        BuildingModel b = game.Sim.Building;
+        var reg = game.Assets.Core;
+
+        Drag(new ZoneTool(ZoneType.SalesFloor), new Vector3(8.5f, 0, 6.5f), new Vector3(27.5f, 0, 19.5f));
+        Drag(new ZoneTool(ZoneType.Warehouse), new Vector3(28.5f, 0, 6.5f), new Vector3(35.5f, 0, 19.5f));
+        Drag(new ZoneTool(ZoneType.CarPark), new Vector3(8.5f, 0, 20.5f), new Vector3(35.5f, 0, 23.5f));
+        Check(b.GetZone(new TilePos(10, 10)) == ZoneType.SalesFloor && b.GetZone(new TilePos(30, 10)) == ZoneType.Warehouse, "zones were painted");
+        _main.Build.SetTool(new SelectTool());
+        await Frames(3);
+        var rooms = _main.Zones.Rooms;
+        bool sales = false, warehouse = false;
+        foreach (Room room in rooms)
+        {
+            sales |= room.Name == "Sales floor" && room.AreaM2 == 20 * 14;
+            warehouse |= room.Name == "Warehouse" && room.AreaM2 == 8 * 14;
+        }
+
+        Check(rooms.Count == 2 && sales && warehouse, $"two rooms were found and named ({rooms.Count})");
+
+        // Paint the inside of the back wall of the shop white; the outside stays brick.
+        int brick = reg.WallMaterials.IndexOf("brick_red"), white = reg.WallMaterials.IndexOf("plaster_white");
+        Drag(new WallPaintTool(white), new Vector3(8f, 0, 6f), new Vector3(28f, 0, 6f));
+        Drag(new WallPaintTool(white), new Vector3(8f, 0, 6f), new Vector3(8f, 0, 20f));
+        Check(b.TryGetWall(new EdgePos(12, 6, EdgeAxis.X), out WallSegment back) && back.PositiveFace == white && back.NegativeFace == brick,
+            "the wall paint tool refinished only the inside face");
+
+        // Save the stock room as a blueprint through the menu and the name prompt, then build a copy.
+        const string name = "Smoke test stock room";
+        Persistence.BlueprintService.Delete(name);
+        try
+        {
+            await ClickButton("Blueprints");
+            await ClickButton("Save an area as a blueprint");
+            Check(_main.Build.Tool is BlueprintCaptureTool, "the blueprint capture tool was selected");
+            BuildTool capture = _main.Build.Tool;
+            capture.PointerMoved(new Vector3(28.5f, 0, 5.5f), Vector2.Zero);
+            capture.PrimaryPressed(new Vector3(28.5f, 0, 5.5f), Vector2.Zero);
+            capture.PointerMoved(new Vector3(36.5f, 0, 20.5f), Vector2.Zero);
+            capture.PrimaryReleased(new Vector3(36.5f, 0, 20.5f), Vector2.Zero);
+            await Frames(3);
+            (ConfirmationDialog dialog, LineEdit edit) = _main.UI.Prompt;
+            Check(dialog.Visible && !_main.Build.InputEnabled, "the name prompt opened and blocked the tools");
+            edit.Text = name;
+            dialog.GetOkButton().EmitSignal(BaseButton.SignalName.Pressed);
+            await Frames(3);
+            Check(Persistence.BlueprintService.Exists(name), "the blueprint file was written");
+
+            int walls = b.Walls.Count, objects = b.Objects.Count, openings = b.Openings.Count;
+            await ClickButton(name);
+            Check(_main.Build.Tool is BlueprintTool, "choosing the blueprint selected the blueprint tool");
+            BuildTool place = _main.Build.Tool;
+            place.PointerMoved(new Vector3(42.4f, 0, 14.2f), Vector2.Zero);
+            await Frames(2);
+            if (_screenshotDir is not null) await Screenshot("7_blueprint_preview");
+            place.PrimaryPressed(new Vector3(42.4f, 0, 14.2f), Vector2.Zero);
+            Check(b.Objects.Count == objects + 8, $"the blueprint added the stock room equipment ({b.Objects.Count - objects} items)");
+            Check(b.Openings.Count == openings + 2 && b.Walls.Count > walls + 40, "the blueprint added walls and both doors");
+            Check(b.GetZone(new TilePos(40, 10)) == ZoneType.Warehouse, "the blueprint carried its zone");
+            _main.Build.Undo();
+            Check(b.Objects.Count == objects && b.Walls.Count == walls && b.Openings.Count == openings, "one undo removed the whole blueprint");
+            _main.Build.Redo();
+        }
+        finally
+        {
+            Persistence.BlueprintService.Delete(name);
+        }
+
+        _main.Build.SetTool(new SelectTool());
+        _main.SetZonesVisible(true);
+        await Frames(4);
+        if (_screenshotDir is not null) await Screenshot("7_zones");
+        _main.SetZonesVisible(false);
+    }
+
+    /// <summary>Box select, Shift-click, group move and rotate, copy and paste, group delete.</summary>
+    private async Task GroupChecks()
+    {
+        GameRoot game = GameRoot.Instance;
+        BuildingModel b = game.Sim.Building;
+        int shelf = game.Assets.Core.Equipment.IndexOf("gondola_single_1000");
+        PlacedObject a = FindObject(b, "gondola_single_1000");
+        var placeB = new PlaceObjectCommand(shelf, new CellPos(24, 12), Rotation.R90);
+        Execute(placeB);
+        int idA = a.Id, idB = placeB.ObjectId;
+        if (_main.Build.Tool is not SelectTool) _main.Build.SetTool(new SelectTool());
+        var select = (SelectTool)_main.Build.Tool;
+
+        // Drag a box round both shelves, starting on empty ground.
+        Vector2 boxFrom = ScreenOf(new Vector3(2.2f, 0, 7.6f)), boxTo = ScreenOf(new Vector3(8.5f, 0, 2.2f));
+        await Mouse(boxFrom, MouseButton.Left, true);
+        await MouseMove(boxTo);
+        if (_screenshotDir is not null) await Screenshot("0_box_select");
+        await Mouse(boxTo, MouseButton.Left, false);
+        Check(select.Selection.Count == 2, $"box select picked both shelves (selected {select.Selection.Count})");
+
+        // Drag one of them: the pair moves 1 m together.
+        CellPos a0 = b.Objects[idA].Position, b0 = b.Objects[idB].Position;
+        Vector3 grab = ObjectCentre(b, idA) + new Vector3(0, 0.4f, 0);
+        await Mouse(ScreenOf(grab), MouseButton.Left, true);
+        await MouseMove(ScreenOf(grab + new Vector3(1f, 0, 1.5f)));
+        await Mouse(ScreenOf(grab + new Vector3(1f, 0, 1.5f)), MouseButton.Left, false);
+        Check(b.Objects[idA].Position == new CellPos(a0.X + 4, a0.Z + 6) && b.Objects[idB].Position == new CellPos(b0.X + 4, b0.Z + 6),
+            "dragging one selected shelf moved both by 1 m and 1.5 m");
+        Check(select.Selection.Count == 2, "the group stayed selected after the move");
+        Check(_main.Objects.IsObjectVisible(idA) && _main.Objects.IsObjectVisible(idB), "the moved shelves are shown again after the drag");
+
+        // R turns the pair as one; four turns bring it back exactly.
+        CellPos a1 = b.Objects[idA].Position, b1 = b.Objects[idB].Position;
+        await Key(Godot.Key.R);
+        Check(b.Objects[idA].Rotation == Rotation.R180 && b.Objects[idB].Rotation == Rotation.R180, "R rotated the group");
+        Check(b.Objects[idA].Position != a1 || b.Objects[idB].Position != b1, "rotating the group moved its members round the middle");
+        await Key(Godot.Key.R);
+        await Key(Godot.Key.R);
+        await Key(Godot.Key.R);
+        Check(b.Objects[idA].Position == a1 && b.Objects[idB].Position == b1 && b.Objects[idA].Rotation == Rotation.R90,
+            "four quarter turns put the group back where it started");
+
+        // Copy, paste elsewhere.
+        await Key(Godot.Key.C, ctrl: true);
+        await Key(Godot.Key.V, ctrl: true);
+        Check(_main.Build.Tool is PasteTool, "Ctrl+V started the paste tool");
+        Vector2 pasteAt = ScreenOf(new Vector3(4.5f, 0, 2.9f));
+        await MouseMove(pasteAt);
+        if (_screenshotDir is not null) await Screenshot("0_paste");
+        await Mouse(pasteAt, MouseButton.Left, true);
+        await Mouse(pasteAt, MouseButton.Left, false);
+        Check(b.Objects.Count == 4, $"pasting added two more shelves (now {b.Objects.Count})");
+        await Mouse(pasteAt, MouseButton.Left, true);
+        await Mouse(pasteAt, MouseButton.Left, false);
+        Check(b.Objects.Count == 4, "pasting on top of the copy was refused");
+        await Key(Godot.Key.Z, ctrl: true);
+        Check(b.Objects.Count == 2, "one undo removed the whole pasted group");
+        await Key(Godot.Key.Y, ctrl: true);
+        await Mouse(pasteAt, MouseButton.Right, true);
+        Check(_main.Build.Tool is SelectTool, "right-click left the paste tool");
+        select = (SelectTool)_main.Build.Tool;
+
+        // Click one, Shift-click another, delete both, undo.
+        Vector2 onA = ScreenOf(ObjectCentre(b, idA) + new Vector3(0, 0.4f, 0)), onB = ScreenOf(ObjectCentre(b, idB) + new Vector3(0, 0.4f, 0));
+        await Mouse(onA, MouseButton.Left, true);
+        await Mouse(onA, MouseButton.Left, false);
+        Check(select.Selection.Count == 1, "a plain click selected one shelf");
+        await Mouse(onB, MouseButton.Left, true, shift: true);
+        await Mouse(onB, MouseButton.Left, false, shift: true);
+        Check(select.Selection.Count == 2, "Shift-click added a second shelf to the selection");
+        await Key(Godot.Key.Delete);
+        Check(b.Objects.Count == 2 && !b.Objects.ContainsKey(idA) && !b.Objects.ContainsKey(idB), "Delete removed the selected pair");
+        await Key(Godot.Key.Z, ctrl: true);
+        Check(b.Objects.Count == 4, "one undo restored the pair");
+    }
+
+    /// <summary>The Expand plot button and tool: the plot grows and the store keeps its place on the land.</summary>
+    private async Task ExpandChecks()
+    {
+        GameRoot game = GameRoot.Instance;
+        BuildingModel before = game.Sim.Building;
+        int width = before.WidthTiles, depth = before.DepthTiles, objects = before.Objects.Count;
+        PlacedObject sample = FindObject(before, "gondola_single_1000");
+
+        await ClickButton("Expand plot");
+        Check(_main.Build.Tool is ExpandPlotTool, "the Expand plot button selected its tool");
+        Vector2 beyond = ScreenOf(new Vector3(-2f, 0, depth * 0.5f));
+        Check(GetViewport().GetVisibleRect().HasPoint(beyond), "the land beside the plot is on screen");
+        await MouseMove(beyond);
+        if (_screenshotDir is not null) await Screenshot("0_expand_plot");
+        await Mouse(beyond, MouseButton.Left, true);
+        await Mouse(beyond, MouseButton.Left, false);
+
+        BuildingModel after = game.Sim.Building;
+        int step = ExpandPlotTool.StepTiles;
+        Check(after.WidthTiles == width + step && after.DepthTiles == depth, $"the plot grew to {after.WidthTiles} x {after.DepthTiles} m");
+        Check(after.Objects.Count == objects, "the equipment survived the expansion");
+        Check(after.Objects.TryGetValue(sample.Id, out PlacedObject? moved) &&
+              moved.Position == new CellPos(sample.Position.X + step * GridConstants.CellsPerTile, sample.Position.Z),
+            "the store kept its place on the land");
+        Check(after.HasFloor(new TilePos(2 + step, 2)) && !after.HasFloor(new TilePos(2, 2)), "the floor moved with it");
+        Check(_main.Build.Tool is SelectTool, "the game went back to the select tool");
+        Check(game.HasUnsavedChanges, "expanding counts as an unsaved change");
+        await Frames(2);
+    }
+
+    private static Vector3 ObjectCentre(BuildingModel b, int id)
+    {
+        PlacedObject o = b.Objects[id];
+        return CoordinateMapper.ObjectTransform(b.DefOf(o), o.Position, o.Rotation).Origin;
     }
 
     private Vector2 ScreenOf(Vector3 world) => _main.CameraRig.Camera.UnprojectPosition(world);
@@ -283,9 +511,9 @@ public partial class SmokeTest : Node
         return null;
     }
 
-    private async Task Mouse(Vector2 position, MouseButton button, bool pressed)
+    private async Task Mouse(Vector2 position, MouseButton button, bool pressed, bool shift = false)
     {
-        Input.ParseInputEvent(new InputEventMouseButton { Position = position, GlobalPosition = position, ButtonIndex = button, Pressed = pressed });
+        Input.ParseInputEvent(new InputEventMouseButton { Position = position, GlobalPosition = position, ButtonIndex = button, Pressed = pressed, ShiftPressed = shift });
         await Frames(2);
     }
 

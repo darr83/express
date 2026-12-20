@@ -70,6 +70,9 @@ public partial class ObjectView : Node3D
         if (_nodes.TryGetValue(id, out Node3D? node)) node.Visible = visible;
     }
 
+    /// <summary>False while the object's model is hidden, or if there is no such object.</summary>
+    public bool IsObjectVisible(int id) => _nodes.TryGetValue(id, out Node3D? node) && node.Visible;
+
     /// <summary>Tints the object with an overlay, or clears the tint when <paramref name="overlay"/> is null.</summary>
     public void SetOverlay(int id, Material? overlay)
     {

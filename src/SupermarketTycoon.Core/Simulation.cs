@@ -35,6 +35,16 @@ public sealed class Simulation
         Construction = new ConstructionSystem(building);
     }
 
+    /// <summary>Largest plot side, in metres, that expansion will allow.</summary>
+    public const int MaxPlotSide = 200;
+
+    /// <summary>
+    /// A new simulation with the same store on a plot enlarged by the given number of metres on each
+    /// side. The construction history does not carry over.
+    /// </summary>
+    public Simulation WithExpandedPlot(int addLowX, int addHighX, int addLowZ, int addHighZ) =>
+        new(Registry, Building.Expanded(addLowX, addHighX, addLowZ, addHighZ));
+
     public DefinitionRegistry Registry { get; }
     public BuildingModel Building { get; }
     public ConstructionSystem Construction { get; }

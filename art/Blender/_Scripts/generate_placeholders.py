@@ -54,6 +54,18 @@ MATERIALS = {
     "M_Light":        (1.00, 0.98, 0.90, 1.0, 0.0, 0.30, 2.5),
     "M_Screen":       (0.10, 0.35, 0.80, 1.0, 0.0, 0.20, 1.2),
     "M_Fabric":       (0.15, 0.16, 0.20, 1.0, 0.0, 0.95, 0.0),
+    "M_AccentOrange": (0.90, 0.42, 0.05, 1.0, 0.0, 0.50, 0.0),
+    "M_Cardboard":    (0.62, 0.47, 0.30, 1.0, 0.0, 0.90, 0.0),
+    "M_Tape":         (0.75, 0.62, 0.42, 1.0, 0.0, 0.60, 0.0),
+    "M_Pallet":       (0.70, 0.56, 0.38, 1.0, 0.0, 0.90, 0.0),
+    "M_GlassWarm":    (0.95, 0.70, 0.30, 0.45, 0.0, 0.05, 0.6),
+    "M_Ice":          (0.86, 0.94, 0.98, 1.0, 0.0, 0.30, 0.0),
+    "M_Bread":        (0.78, 0.55, 0.28, 1.0, 0.0, 0.85, 0.0),
+    "M_Soil":         (0.20, 0.14, 0.10, 1.0, 0.0, 1.00, 0.0),
+    "M_ProduceGreen": (0.25, 0.55, 0.18, 1.0, 0.0, 0.80, 0.0),
+    "M_ProduceRed":   (0.75, 0.12, 0.10, 1.0, 0.0, 0.70, 0.0),
+    "M_ProduceOrange":(0.92, 0.50, 0.08, 1.0, 0.0, 0.70, 0.0),
+    "M_ProduceYellow":(0.93, 0.80, 0.18, 1.0, 0.0, 0.70, 0.0),
 }
 
 
@@ -544,6 +556,501 @@ def self_checkout_1000():
     finish("Checkout", "self_checkout_1000", w, d)
 
 
+
+# --------------------------------------------------------------------------------------------
+# Windows and structure
+# --------------------------------------------------------------------------------------------
+
+SILL_H = 0.9
+
+
+def window(name, node, span):
+    """A window set into a wall. Apron = wall below the glass, Lintel = wall above it."""
+    reset_scene()
+    half = span / 2
+    r = root(node, float(span), 0.0, WALL_H)
+    b = MeshBuilder("Frame")
+    t = WALL_T / 2 + 0.01
+    b.box(-half, -half + 0.05, -t, t, SILL_H, DOOR_H, "M_MetalWhite")
+    b.box(half - 0.05, half, -t, t, SILL_H, DOOR_H, "M_MetalWhite")
+    b.box(-half, half, -t, t, DOOR_H - 0.05, DOOR_H, "M_MetalWhite")
+    b.box(-half, half, -t - 0.03, t + 0.03, SILL_H, SILL_H + 0.04, "M_MetalWhite")         # sill
+    for i in range(1, span):
+        b.box(-half + i - 0.025, -half + i + 0.025, -t, t, SILL_H + 0.04, DOOR_H - 0.05, "M_MetalWhite")
+    b.box(-half + 0.05, half - 0.05, -0.012, 0.012, SILL_H + 0.04, DOOR_H - 0.05, "M_Glass")
+    b.build(r)
+    MeshBuilder("Apron").box(-half, half, -WALL_T / 2, WALL_T / 2, 0, SILL_H, "M_WallPaint").build(r)
+    lintel(r, half)
+    finish_wall("Buildings", name)
+
+
+def column_500():
+    reset_scene()
+    w = d = 0.5
+    r = root("SM_Buildings_Column_500", w, d, WALL_H)
+    b = MeshBuilder("Column")
+    b.box(-0.2, 0.2, -0.2, 0.2, 0, WALL_H, "M_WallPaint")
+    b.box(-0.25, 0.25, -0.25, 0.25, 0, 0.12, "M_MetalGrey")
+    b.box(-0.21, 0.21, -0.21, 0.21, 0.12, 1.2, "M_ShelfEdge")                              # impact guard
+    b.build(r)
+    collision_box("Column", w, d, WALL_H, r)
+    finish("Buildings", "column_500", w, d)
+
+
+# --------------------------------------------------------------------------------------------
+# Warehouse
+# --------------------------------------------------------------------------------------------
+
+def carton(b, x0, x1, y0, y1, z0, z1):
+    b.box(x0, x1, y0, y1, z0, z1, "M_Cardboard")
+    b.box((x0 + x1) / 2 - 0.03, (x0 + x1) / 2 + 0.03, y0 - 0.002, y1 + 0.002, z0, z1 + 0.002, "M_Tape")
+
+
+def pallet_boards(b, w, d, z=0.0):
+    for y in (-d / 2 + 0.05, 0.0, d / 2 - 0.05):
+        b.box(-w / 2, w / 2, y - 0.05, y + 0.05, z, z + 0.10, "M_Pallet")
+    n = 5
+    for i in range(n):
+        x = -w / 2 + 0.07 + i * (w - 0.14) / (n - 1)
+        b.box(x - 0.07, x + 0.07, -d / 2, d / 2, z + 0.10, z + 0.125, "M_Pallet")
+
+
+def pallet_racking_2000():
+    reset_scene()
+    w, d, h = 2.0, 1.0, 2.9
+    r = root("SM_Warehouse_PalletRacking_2000", w, d, h)
+    b = MeshBuilder("Racking")
+    for x in (-w / 2, w / 2 - 0.08):
+        for y in (-d / 2, d / 2 - 0.08):
+            b.box(x, x + 0.08, y, y + 0.08, 0, h, "M_AccentBlue")
+        b.box(x + 0.02, x + 0.06, -d / 2 + 0.08, d / 2 - 0.08, 0.3, 0.36, "M_AccentBlue")
+        b.box(x + 0.02, x + 0.06, -d / 2 + 0.08, d / 2 - 0.08, 1.6, 1.66, "M_AccentBlue")
+    for i, z in enumerate((1.3, 2.3)):
+        for y in (-d / 2, d / 2 - 0.05):
+            b.box(-w / 2 + 0.08, w / 2 - 0.08, y, y + 0.05, z - 0.10, z, "M_AccentOrange")
+        b.box(-w / 2 + 0.08, w / 2 - 0.08, -d / 2 + 0.05, d / 2 - 0.05, z - 0.03, z, "M_MetalGrey")
+        empty(f"ATTACH_Shelf_{i + 1}", (0, 0, z), r)
+    empty("ATTACH_Shelf_0", (0, 0, 0), r)
+    # A loaded pallet on the first beam level so the placeholder reads as racking.
+    for px in (-0.48,):
+        carton(b, px - 0.40, px + 0.40, -0.40, 0.40, 1.3, 1.9)
+    b.build(r)
+    collision_box("Racking", w, d, h, r)
+    empty("ATTACH_Staff", (0, -d / 2 - 0.5, 0), r)
+    finish("Warehouse", "pallet_racking_2000", w, d)
+
+
+def industrial_shelving_1000():
+    reset_scene()
+    w, d, h = 1.0, 0.5, 2.0
+    r = root("SM_Warehouse_IndustrialShelving_1000", w, d, h)
+    b = MeshBuilder("Shelving")
+    for x in (-w / 2, w / 2 - 0.04):
+        for y in (-d / 2, d / 2 - 0.04):
+            b.box(x, x + 0.04, y, y + 0.04, 0, h, "M_MetalGrey")
+    for i, z in enumerate((0.15, 0.65, 1.15, 1.65)):
+        b.box(-w / 2, w / 2, -d / 2, d / 2, z - 0.04, z, "M_Steel")
+        empty(f"ATTACH_Shelf_{i}", (0, 0, z), r)
+    carton(b, -0.40, -0.05, -0.18, 0.18, 0.65, 0.95)
+    carton(b, 0.05, 0.42, -0.20, 0.20, 1.15, 1.40)
+    b.build(r)
+    collision_box("Shelving", w, d, h, r)
+    empty("ATTACH_Staff", (0, -d / 2 - 0.5, 0), r)
+    finish("Warehouse", "industrial_shelving_1000", w, d)
+
+
+def pallet_1000():
+    reset_scene()
+    w, d, h = 1.0, 1.0, 0.125
+    r = root("SM_Warehouse_Pallet_1000", w, d, h)
+    b = MeshBuilder("Pallet")
+    pallet_boards(b, w, d)
+    b.build(r)
+    collision_box("Pallet", w, d, h, r)
+    empty("ATTACH_Shelf_0", (0, 0, h), r)
+    finish("Warehouse", "pallet_1000", w, d)
+
+
+def roll_cage_1000():
+    """Roll cage (real size about 0.8 x 0.7 m) centred in a 1 x 1 m space."""
+    reset_scene()
+    w, d, h = 1.0, 1.0, 1.7
+    cw, cd = 0.8, 0.7
+    r = root("SM_Warehouse_RollCage_1000", w, d, h)
+    b = MeshBuilder("RollCage")
+    b.box(-cw / 2, cw / 2, -cd / 2, cd / 2, 0.14, 0.18, "M_Steel")
+    for x in (-cw / 2 + 0.03, cw / 2 - 0.09):
+        for y in (-cd / 2 + 0.03, cd / 2 - 0.09):
+            b.box(x, x + 0.06, y, y + 0.06, 0, 0.14, "M_PlasticBlack")                     # castors
+    for x in (-cw / 2, cw / 2 - 0.025):
+        for y in (-cd / 2, 0.0 - 0.0125, cd / 2 - 0.025):
+            b.box(x, x + 0.025, y, y + 0.025, 0.18, h, "M_Steel")
+        for z in (0.6, 1.1, h - 0.025):
+            b.box(x, x + 0.025, -cd / 2, cd / 2, z, z + 0.025, "M_Steel")
+    for z in (0.6, 1.1, h - 0.025):
+        b.box(-cw / 2, cw / 2, cd / 2 - 0.025, cd / 2, z, z + 0.025, "M_Steel")
+    carton(b, -0.34, 0.34, -0.30, 0.30, 0.18, 0.58)
+    b.build(r)
+    collision_box("RollCage", cw, cd, h, r)
+    empty("ATTACH_Shelf_0", (0, 0, 0.18), r)
+    finish("Warehouse", "roll_cage_1000", w, d)
+
+
+# --------------------------------------------------------------------------------------------
+# Department equipment
+# --------------------------------------------------------------------------------------------
+
+def bakery_oven_1000():
+    reset_scene()
+    w, d, h = 1.0, 1.0, 2.0
+    r = root("SM_Departments_BakeryOven_1000", w, d, h)
+    b = MeshBuilder("Oven")
+    b.box(-w / 2, w / 2, -d / 2 + 0.05, d / 2, 0, h, "M_Steel")
+    b.box(-w / 2 + 0.08, w / 2 - 0.30, -d / 2 + 0.02, -d / 2 + 0.05, 0.25, 1.75, "M_MetalDark")  # door
+    b.box(-w / 2 + 0.14, w / 2 - 0.36, -d / 2 + 0.01, -d / 2 + 0.02, 0.60, 1.60, "M_GlassWarm")
+    b.box(w / 2 - 0.33, w / 2 - 0.30, -d / 2 - 0.03, -d / 2 + 0.02, 0.80, 1.30, "M_MetalDark")   # handle
+    b.box(w / 2 - 0.24, w / 2 - 0.06, -d / 2 + 0.04, -d / 2 + 0.05, 1.20, 1.60, "M_Screen")      # controls
+    b.build(r)
+    collision_box("Oven", w, d, h, r)
+    empty("ATTACH_Staff", (0, -d / 2 - 0.5, 0), r)
+    finish("Departments", "bakery_oven_1000", w, d)
+
+
+def bakery_mixer_1000():
+    reset_scene()
+    w, d, h = 1.0, 1.0, 1.4
+    r = root("SM_Departments_BakeryMixer_1000", w, d, h)
+    b = MeshBuilder("Mixer")
+    b.box(-0.35, 0.35, -0.40, 0.40, 0, 0.12, "M_MetalWhite")
+    b.box(-0.20, 0.20, 0.10, 0.40, 0.12, 1.25, "M_MetalWhite")                             # column
+    b.box(-0.22, 0.22, -0.35, 0.40, 1.05, h, "M_MetalWhite")                               # head
+    b.box(-0.28, 0.28, -0.38, 0.10, 0.20, 0.70, "M_Steel")                                 # bowl
+    b.box(-0.03, 0.03, -0.17, -0.11, 0.45, 1.05, "M_Steel")                                # hook
+    b.box(0.22, 0.24, 0.15, 0.30, 1.10, 1.25, "M_AccentRed")                               # stop button
+    b.build(r)
+    collision_box("Mixer", 0.7, 0.8, h, r)
+    empty("ATTACH_Staff", (0, -d / 2 - 0.5, 0), r)
+    finish("Departments", "bakery_mixer_1000", w, d)
+
+
+def prep_table_2000():
+    reset_scene()
+    w, d, h = 2.0, 1.0, 0.9
+    r = root("SM_Departments_PrepTable_2000", w, d, h)
+    b = MeshBuilder("Table")
+    b.box(-w / 2, w / 2, -d / 2 + 0.1, d / 2 - 0.1, h - 0.04, h, "M_Steel")
+    b.box(-w / 2, w / 2, d / 2 - 0.12, d / 2 - 0.1, h, h + 0.10, "M_Steel")                # upstand
+    b.box(-w / 2 + 0.05, w / 2 - 0.05, -d / 2 + 0.15, d / 2 - 0.15, 0.18, 0.21, "M_Steel")  # undershelf
+    for x in (-w / 2 + 0.03, w / 2 - 0.08):
+        for y in (-d / 2 + 0.13, d / 2 - 0.18):
+            b.box(x, x + 0.05, y, y + 0.05, 0, h - 0.04, "M_Steel")
+    b.box(-0.55, -0.15, -0.20, 0.10, h, h + 0.02, "M_Wood")                                # chopping board
+    b.build(r)
+    collision_box("Table", w, d - 0.2, h, r)
+    empty("ATTACH_Staff", (0, -d / 2 - 0.3, 0), r)
+    finish("Departments", "prep_table_2000", w, d)
+
+
+def serve_counter(name, node, accent, bed):
+    """Glass-fronted serve-over counter: customers at the front, staff behind."""
+    reset_scene()
+    w, d, h = 2.0, 1.0, 1.3
+    r = root(node, w, d, h)
+    b = MeshBuilder("Counter")
+    b.box(-w / 2, w / 2, -d / 2 + 0.05, d / 2, 0, 0.75, "M_MetalWhite")
+    b.box(-w / 2, w / 2, -d / 2 + 0.03, -d / 2 + 0.05, 0.10, 0.70, accent)
+    b.box(-w / 2, w / 2, -d / 2 + 0.02, -d / 2 + 0.06, 0, 0.10, "M_MetalDark")
+    b.box(-w / 2 + 0.04, w / 2 - 0.04, -d / 2 + 0.10, 0.20, 0.75, 0.80, bed)               # display bed
+    b.box(-w / 2, w / 2, -d / 2 + 0.05, -d / 2 + 0.07, 0.75, 1.22, "M_Glass")              # front glass
+    b.box(-w / 2, w / 2, -d / 2 + 0.05, 0.05, 1.22, 1.24, "M_Glass")                       # top glass
+    for x0, x1 in ((-w / 2, -w / 2 + 0.03), (w / 2 - 0.03, w / 2)):
+        b.box(x0, x1, -d / 2 + 0.05, 0.25, 0.75, 1.24, "M_MetalWhite")
+    b.box(-w / 2, w / 2, 0.05, 0.10, 1.20, 1.26, "M_Steel")
+    b.box(-w / 2, w / 2, 0.25, d / 2, 0.75, 0.90, "M_Steel")                               # staff worktop
+    b.box(0.45, 0.75, 0.30, 0.45, 0.90, 1.05, "M_MetalDark")                               # scales
+    b.box(0.50, 0.70, 0.33, 0.35, 1.05, 1.22, "M_Screen")
+    b.build(r)
+    collision_box("Counter", w, d, 1.25, r)
+    empty("ATTACH_Shelf_0", (0, -0.15, 0.80), r)
+    empty("ATTACH_Customer", (0, -d / 2 - 0.5, 0), r)
+    empty("ATTACH_Staff", (0, d / 2 + 0.4, 0), r)
+    finish("Departments", name, w, d)
+
+
+def produce_display_2000():
+    reset_scene()
+    w, d, h = 2.0, 1.0, 1.3
+    r = root("SM_Departments_ProduceDisplay_2000", w, d, h)
+    b = MeshBuilder("Display")
+    b.box(-w / 2, w / 2, -d / 2 + 0.03, d / 2, 0, 0.45, "M_Wood")
+    b.box(-w / 2, w / 2, d / 2 - 0.05, d / 2, 0.45, h, "M_Wood")
+    colours = ("M_ProduceGreen", "M_ProduceRed", "M_ProduceOrange", "M_ProduceYellow")
+    for tier, (y0, y1, z) in enumerate(((-0.47, -0.17, 0.50), (-0.17, 0.13, 0.75), (0.13, 0.43, 1.00))):
+        b.box(-w / 2, w / 2, y0, y1, 0.45, z, "M_Wood")
+        b.box(-w / 2, w / 2, y0, y0 + 0.02, z, z + 0.10, "M_Wood")                         # crate lip
+        for i in range(4):
+            x0 = -w / 2 + 0.03 + i * (w - 0.06) / 4
+            b.box(x0 + 0.01, x0 + (w - 0.06) / 4 - 0.01, y0 + 0.03, y1 - 0.01, z, z + 0.08, colours[(i + tier) % 4])
+        empty(f"ATTACH_Shelf_{tier}", (0, (y0 + y1) / 2, z), r)
+    b.box(-w / 2, w / 2, d / 2 - 0.07, d / 2 - 0.05, 1.12, h, "M_AccentGreen")             # header
+    b.build(r)
+    collision_box("Display", w, d, h, r)
+    empty("ATTACH_Customer", (0, -d / 2 - 0.5, 0), r)
+    finish("Departments", "produce_display_2000", w, d)
+
+
+def bakery_display_1000():
+    reset_scene()
+    w, d, h = 1.0, 1.0, 1.7
+    r = root("SM_Departments_BakeryDisplay_1000", w, d, h)
+    b = MeshBuilder("Display")
+    b.box(-w / 2, w / 2, d / 2 - 0.05, d / 2, 0, h, "M_Wood")
+    b.box(-w / 2, -w / 2 + 0.04, -d / 2 + 0.2, d / 2, 0, h, "M_Wood")
+    b.box(w / 2 - 0.04, w / 2, -d / 2 + 0.2, d / 2, 0, h, "M_Wood")
+    b.box(-w / 2, w / 2, -d / 2 + 0.03, d / 2, 0, 0.30, "M_Wood")
+    for i, z in enumerate((0.55, 0.90, 1.25)):
+        y0 = -d / 2 + 0.10 + i * 0.12
+        b.box(-w / 2 + 0.04, w / 2 - 0.04, y0, d / 2 - 0.05, z - 0.03, z, "M_Wood")
+        for k in range(3):
+            x0 = -0.40 + k * 0.28
+            b.box(x0, x0 + 0.22, y0 + 0.06, y0 + 0.20, z, z + 0.10, "M_Bread")
+        empty(f"ATTACH_Shelf_{i}", (0, (y0 + d / 2) / 2, z), r)
+    b.box(-w / 2, w / 2, d / 2 - 0.08, d / 2 - 0.05, 1.50, h, "M_AccentOrange")
+    b.build(r)
+    collision_box("Display", w, d, h, r)
+    empty("ATTACH_Customer", (0, -d / 2 - 0.5, 0), r)
+    finish("Departments", "bakery_display_1000", w, d)
+
+
+# --------------------------------------------------------------------------------------------
+# Staff and customer facilities
+# --------------------------------------------------------------------------------------------
+
+def staff_lockers_1000():
+    reset_scene()
+    w, d, h = 1.0, 0.5, 1.8
+    r = root("SM_Facilities_StaffLockers_1000", w, d, h)
+    b = MeshBuilder("Lockers")
+    b.box(-w / 2, w / 2, -d / 2 + 0.02, d / 2, 0, h, "M_MetalGrey")
+    for i in range(3):
+        x0 = -w / 2 + 0.02 + i * (w - 0.04) / 3
+        x1 = x0 + (w - 0.04) / 3 - 0.02
+        for z0, z1 in ((0.10, 0.92), (0.95, h - 0.03)):
+            b.box(x0, x1, -d / 2, -d / 2 + 0.02, z0, z1, "M_AccentBlue")
+            b.box(x1 - 0.05, x1 - 0.02, -d / 2 - 0.015, -d / 2, (z0 + z1) / 2, (z0 + z1) / 2 + 0.08, "M_Steel")
+    b.build(r)
+    collision_box("Lockers", w, d, h, r)
+    empty("ATTACH_Staff", (0, -d / 2 - 0.5, 0), r)
+    finish("Facilities", "staff_lockers_1000", w, d)
+
+
+def staff_table_2000():
+    """Break-room table with a bench on each long side."""
+    reset_scene()
+    w, d, h = 2.0, 1.5, 0.75
+    r = root("SM_Facilities_StaffTable_2000", w, d, h)
+    b = MeshBuilder("Table")
+    b.box(-0.9, 0.9, -0.35, 0.35, h - 0.04, h, "M_Wood")
+    for x in (-0.82, 0.76):
+        b.box(x, x + 0.06, -0.28, 0.28, 0, h - 0.04, "M_MetalDark")
+    for y0, y1 in ((-0.72, -0.45), (0.45, 0.72)):
+        b.box(-0.85, 0.85, y0, y1, 0.41, 0.45, "M_Fabric")
+        for x in (-0.78, 0.72):
+            b.box(x, x + 0.06, y0 + 0.03, y1 - 0.03, 0, 0.41, "M_MetalDark")
+    b.build(r)
+    collision_box("Table", w - 0.2, d, h, r)
+    empty("ATTACH_Staff", (-0.4, -0.58, 0.45), r)
+    empty("ATTACH_Staff_1", (0.4, 0.58, 0.45), r)
+    finish("Facilities", "staff_table_2000", w, d)
+
+
+def office_desk_2000():
+    reset_scene()
+    w, d, h = 2.0, 1.0, 1.2
+    r = root("SM_Facilities_OfficeDesk_2000", w, d, h)
+    b = MeshBuilder("Desk")
+    b.box(-0.9, 0.9, -0.45, 0.15, 0.70, 0.74, "M_Wood")
+    b.box(-0.9, -0.86, -0.45, 0.15, 0, 0.70, "M_MetalGrey")
+    b.box(0.86, 0.9, -0.45, 0.15, 0, 0.70, "M_MetalGrey")
+    b.box(0.40, 0.86, -0.42, 0.12, 0.10, 0.70, "M_MetalGrey")                              # drawers
+    b.box(-0.25, 0.25, -0.38, -0.35, 0.82, 1.16, "M_Screen")                               # monitor (faces the chair)
+    b.box(-0.04, 0.04, -0.40, -0.34, 0.74, 0.84, "M_MetalDark")
+    b.box(-0.22, 0.22, -0.15, -0.02, 0.74, 0.76, "M_MetalDark")                            # keyboard
+    b.box(-0.25, 0.25, 0.22, 0.48, 0.42, 0.50, "M_Fabric")                                 # chair
+    b.box(-0.25, 0.25, 0.44, 0.50, 0.50, 0.98, "M_Fabric")
+    b.box(-0.04, 0.04, 0.31, 0.39, 0, 0.42, "M_MetalDark")
+    b.build(r)
+    collision_box("Desk", w - 0.2, d, 0.75, r)
+    empty("ATTACH_Staff", (0, 0.35, 0.5), r)
+    finish("Facilities", "office_desk_2000", w, d)
+
+
+def basket_stack_500():
+    reset_scene()
+    w, d, h = 0.5, 0.5, 0.9
+    r = root("SM_Facilities_BasketStack_500", w, d, h)
+    b = MeshBuilder("Baskets")
+    b.box(-0.24, 0.24, -0.18, 0.18, 0, 0.10, "M_MetalDark")
+    for i in range(8):
+        z = 0.10 + i * 0.07
+        b.box(-0.22, 0.22, -0.15, 0.15, z, z + 0.05, "M_AccentRed" if i % 2 == 0 else "M_AccentBlue")
+    b.box(-0.02, 0.02, 0.16, 0.19, 0.10, h, "M_MetalDark")
+    b.box(-0.15, 0.15, 0.16, 0.19, h - 0.14, h, "M_AccentGreen")
+    b.build(r)
+    collision_box("Baskets", w, d, 0.7, r)
+    empty("ATTACH_Customer", (0, -d / 2 - 0.4, 0), r)
+    finish("Facilities", "basket_stack_500", w, d)
+
+
+def trolley(b, x, y0):
+    """One simplified shopping trolley at x, nose at y0, pointing towards -Y."""
+    b.box(x - 0.24, x + 0.24, y0, y0 + 0.75, 0.50, 0.53, "M_Steel")
+    b.box(x - 0.24, x - 0.22, y0, y0 + 0.75, 0.53, 0.95, "M_Steel")
+    b.box(x + 0.22, x + 0.24, y0, y0 + 0.75, 0.53, 0.95, "M_Steel")
+    b.box(x - 0.24, x + 0.24, y0, y0 + 0.02, 0.53, 0.85, "M_Steel")
+    b.box(x - 0.24, x + 0.24, y0 + 0.73, y0 + 0.75, 0.53, 0.95, "M_Steel")
+    b.box(x - 0.26, x + 0.26, y0 + 0.78, y0 + 0.82, 0.98, 1.02, "M_AccentBlue")            # handle
+    b.box(x - 0.22, x + 0.22, y0 + 0.10, y0 + 0.80, 0.14, 0.17, "M_Steel")
+    for wx in (x - 0.22, x + 0.16):
+        for wy in (y0 + 0.08, y0 + 0.74):
+            b.box(wx, wx + 0.06, wy, wy + 0.06, 0, 0.14, "M_PlasticBlack")
+    b.box(x - 0.20, x - 0.17, y0 + 0.70, y0 + 0.78, 0.17, 0.98, "M_Steel")
+    b.box(x + 0.17, x + 0.20, y0 + 0.70, y0 + 0.78, 0.17, 0.98, "M_Steel")
+
+
+def trolley_bay_2000():
+    reset_scene()
+    w, d, h = 2.0, 1.5, 1.1
+    r = root("SM_Facilities_TrolleyBay_2000", w, d, h)
+    b = MeshBuilder("TrolleyBay")
+    for x in (-w / 2, -0.03, w / 2 - 0.06):
+        b.box(x, x + 0.06, -d / 2, d / 2, 0.55, 0.61, "M_MetalGrey")                       # guide rails
+        for y in (-d / 2, d / 2 - 0.06):
+            b.box(x, x + 0.06, y, y + 0.06, 0, 0.55, "M_MetalGrey")
+    for x in (-0.5, 0.5):
+        for k in range(3):
+            trolley(b, x, -d / 2 + 0.05 + k * 0.22)
+    b.build(r)
+    collision_box("TrolleyBay", w, d, h, r)
+    empty("ATTACH_Customer", (0, -d / 2 - 0.5, 0), r)
+    finish("Facilities", "trolley_bay_2000", w, d)
+
+
+def bench_2000():
+    reset_scene()
+    w, d, h = 2.0, 0.5, 0.85
+    r = root("SM_Facilities_Bench_2000", w, d, h)
+    b = MeshBuilder("Bench")
+    b.box(-0.95, 0.95, -0.22, 0.18, 0.42, 0.47, "M_Wood")
+    b.box(-0.95, 0.95, 0.16, 0.21, 0.47, h, "M_Wood")
+    for x in (-0.88, 0.82):
+        b.box(x, x + 0.06, -0.20, 0.20, 0, 0.42, "M_MetalDark")
+    b.build(r)
+    collision_box("Bench", w, d, h, r)
+    empty("ATTACH_Customer", (0, -0.05, 0.47), r)
+    finish("Facilities", "bench_2000", w, d)
+
+
+# --------------------------------------------------------------------------------------------
+# Decorations and external
+# --------------------------------------------------------------------------------------------
+
+def plant_pot_500():
+    reset_scene()
+    w, d, h = 0.5, 0.5, 1.4
+    r = root("SM_Decorations_PlantPot_500", w, d, h)
+    b = MeshBuilder("Plant")
+    b.box(-0.18, 0.18, -0.18, 0.18, 0, 0.40, "M_MetalDark")
+    b.box(-0.16, 0.16, -0.16, 0.16, 0.40, 0.42, "M_Soil")
+    b.box(-0.025, 0.025, -0.025, 0.025, 0.42, 0.90, "M_Wood")
+    for x0, x1, y0, y1, z0, z1 in ((-0.22, 0.22, -0.22, 0.22, 0.80, 1.15), (-0.16, 0.16, -0.16, 0.16, 1.15, h),
+                                   (-0.24, -0.04, -0.10, 0.12, 0.65, 0.85), (0.04, 0.24, -0.12, 0.10, 0.60, 0.82)):
+        b.box(x0, x1, y0, y1, z0, z1, "M_ProduceGreen")
+    b.build(r)
+    collision_box("Plant", 0.4, 0.4, h, r)
+    finish("Decorations", "plant_pot_500", w, d)
+
+
+def litter_bin_500():
+    reset_scene()
+    w, d, h = 0.5, 0.5, 0.95
+    r = root("SM_Decorations_LitterBin_500", w, d, h)
+    b = MeshBuilder("Bin")
+    b.box(-0.2, 0.2, -0.2, 0.2, 0, 0.75, "M_MetalDark")
+    b.box(-0.22, 0.22, -0.22, 0.22, 0.75, h, "M_MetalGrey")
+    b.box(-0.13, 0.13, -0.225, -0.215, 0.80, 0.90, "M_PlasticBlack")
+    b.build(r)
+    collision_box("Bin", 0.44, 0.44, h, r)
+    finish("Decorations", "litter_bin_500", w, d)
+
+
+def promo_stand_1000():
+    """Free-standing promotional display bin."""
+    reset_scene()
+    w, d, h = 1.0, 1.0, 1.5
+    r = root("SM_Shelving_PromoStand_1000", w, d, h)
+    b = MeshBuilder("Stand")
+    b.box(-0.45, 0.45, -0.45, 0.45, 0, 0.10, "M_MetalDark")
+    for x0, x1, y0, y1 in ((-0.45, 0.45, -0.45, -0.42), (-0.45, 0.45, 0.42, 0.45), (-0.45, -0.42, -0.42, 0.42), (0.42, 0.45, -0.42, 0.42)):
+        b.box(x0, x1, y0, y1, 0.10, 0.80, "M_AccentRed")
+    b.box(-0.42, 0.42, -0.42, 0.42, 0.10, 0.55, "M_MetalWhite")
+    b.box(-0.02, 0.02, -0.02, 0.02, 0.55, 1.20, "M_MetalDark")
+    b.box(-0.30, 0.30, -0.015, 0.015, 1.20, h, "M_ShelfEdge")                              # price sign
+    b.build(r)
+    collision_box("Stand", 0.9, 0.9, 0.8, r)
+    empty("ATTACH_Shelf_0", (0, 0, 0.55), r)
+    empty("ATTACH_Customer", (0, -d / 2 - 0.5, 0), r)
+    finish("Shelving", "promo_stand_1000", w, d)
+
+
+def bollard_500():
+    reset_scene()
+    w, d, h = 0.5, 0.5, 1.0
+    r = root("SM_External_Bollard_500", w, d, h)
+    b = MeshBuilder("Bollard")
+    b.box(-0.08, 0.08, -0.08, 0.08, 0, h, "M_MetalDark")
+    b.box(-0.085, 0.085, -0.085, 0.085, 0.70, 0.85, "M_ShelfEdge")
+    b.build(r)
+    collision_box("Bollard", 0.2, 0.2, h, r)
+    finish("External", "bollard_500", w, d)
+
+
+def trolley_shelter_3000():
+    reset_scene()
+    w, d, h = 3.0, 2.0, 2.3
+    r = root("SM_External_TrolleyShelter_3000", w, d, h)
+    b = MeshBuilder("Shelter")
+    for x in (-w / 2, w / 2 - 0.08):
+        for y in (-d / 2 + 0.3, d / 2 - 0.08):
+            b.box(x, x + 0.08, y, y + 0.08, 0, 2.1, "M_MetalGrey")
+        b.box(x + 0.03, x + 0.05, -d / 2 + 0.38, d / 2 - 0.08, 0.15, 1.9, "M_Glass")
+    b.box(-w / 2, w / 2, d / 2 - 0.05, d / 2 - 0.03, 0.15, 1.9, "M_Glass")
+    b.box(-w / 2 - 0.1, w / 2 + 0.1, -d / 2, d / 2, 2.1, 2.16, "M_Glass")
+    b.box(-w / 2 - 0.1, w / 2 + 0.1, -d / 2, -d / 2 + 0.06, 2.1, h, "M_AccentBlue")
+    for x in (-0.9, 0.0, 0.9):
+        for k in range(2):
+            trolley(b, x, -d / 2 + 0.45 + k * 0.22)
+    b.build(r)
+    collision_box("Shelter", w, d, h, r)
+    empty("ATTACH_Customer", (0, -d / 2 - 0.5, 0), r)
+    finish("External", "trolley_shelter_3000", w, d)
+
+
+def cycle_rack_2000():
+    reset_scene()
+    w, d, h = 2.0, 1.0, 0.85
+    r = root("SM_External_CycleRack_2000", w, d, h)
+    b = MeshBuilder("Rack")
+    for i in range(4):
+        x = -0.75 + i * 0.5
+        b.box(x - 0.025, x + 0.025, -0.35, -0.30, 0, 0.80, "M_Steel")
+        b.box(x - 0.025, x + 0.025, 0.30, 0.35, 0, 0.80, "M_Steel")
+        b.box(x - 0.025, x + 0.025, -0.35, 0.35, 0.80, h, "M_Steel")
+    b.build(r)
+    collision_box("Rack", w, d, h, r)
+    finish("External", "cycle_rack_2000", w, d)
+
+
 # --------------------------------------------------------------------------------------------
 
 def main():
@@ -561,6 +1068,33 @@ def main():
     checkout_belt_3000()
     checkout_kiosk_2000()
     self_checkout_1000()
+    window("window_1000", "SM_Buildings_Window_1000", 1)
+    window("window_2000", "SM_Buildings_Window_2000", 2)
+    column_500()
+    pallet_racking_2000()
+    industrial_shelving_1000()
+    pallet_1000()
+    roll_cage_1000()
+    bakery_oven_1000()
+    bakery_mixer_1000()
+    prep_table_2000()
+    serve_counter("counter_meat_2000", "SM_Departments_CounterMeat_2000", "M_AccentRed", "M_Steel")
+    serve_counter("counter_fish_2000", "SM_Departments_CounterFish_2000", "M_AccentBlue", "M_Ice")
+    serve_counter("counter_deli_2000", "SM_Departments_CounterDeli_2000", "M_AccentGreen", "M_MetalWhite")
+    produce_display_2000()
+    bakery_display_1000()
+    staff_lockers_1000()
+    staff_table_2000()
+    office_desk_2000()
+    basket_stack_500()
+    trolley_bay_2000()
+    bench_2000()
+    plant_pot_500()
+    litter_bin_500()
+    promo_stand_1000()
+    bollard_500()
+    trolley_shelter_3000()
+    cycle_rack_2000()
     print("[done] all placeholder assets generated")
 
 

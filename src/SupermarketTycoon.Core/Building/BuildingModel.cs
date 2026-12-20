@@ -35,7 +35,20 @@ public sealed record PlacedOpening
 }
 
 /// <summary>A 1 m wall segment on a grid edge.</summary>
-public readonly record struct WallSegment(int MaterialIndex);
+/// <param name="MaterialIndex">Finish of the face on the negative side of the edge (and of both faces by default).</param>
+/// <param name="OtherFace">Finish of the face on the positive side, or -1 for the same as the negative side.</param>
+public readonly record struct WallSegment(int MaterialIndex, int OtherFace = -1)
+{
+    public int NegativeFace => MaterialIndex;
+    public int PositiveFace => OtherFace < 0 ? MaterialIndex : OtherFace;
+
+    /// <summary>The same wall with one face refinished.</summary>
+    public WallSegment WithFace(bool positive, int material)
+    {
+        int negative = positive ? NegativeFace : material, other = positive ? material : PositiveFace;
+        return new WallSegment(negative, other == negative ? -1 : other);
+    }
+}
 
 /// <summary>
 /// The complete physical state of the plot: floors, walls, openings and placed objects.
@@ -45,6 +58,7 @@ public readonly record struct WallSegment(int MaterialIndex);
 public sealed class BuildingModel
 {
     private readonly ushort[] _floor;          // per tile: floor material index + 1, 0 = no floor
+    private readonly byte[] _zone;             // per tile: ZoneType
     private readonly int[] _occupancy;         // per cell: object id, 0 = free
     private readonly ushort[] _clearance;      // per cell: number of object access zones covering it
     private readonly ushort[] _doorZone;       // per cell: number of door walk-through zones covering it
@@ -61,6 +75,7 @@ public sealed class BuildingModel
         WidthTiles = widthTiles;
         DepthTiles = depthTiles;
         _floor = new ushort[widthTiles * depthTiles];
+        _zone = new byte[widthTiles * depthTiles];
         int cells = WidthCells * DepthCells;
         _occupancy = new int[cells];
         _clearance = new ushort[cells];
@@ -92,6 +107,9 @@ public sealed class BuildingModel
     /// <summary>One or more wall segments were added, removed or changed material.</summary>
     public event Action? WallsChanged;
 
+    /// <summary>Zones inside the rectangle changed.</summary>
+    public event Action<TileRect>? ZoneChanged;
+
     public event Action<PlacedOpening>? OpeningAdded;
     public event Action<PlacedOpening>? OpeningRemoved;
     public event Action<PlacedObject>? ObjectAdded;
@@ -114,6 +132,9 @@ public sealed class BuildingModel
     public int GetFloor(TilePos t) => InPlot(t) ? _floor[t.Z * WidthTiles + t.X] - 1 : -1;
 
     public bool HasFloor(TilePos t) => GetFloor(t) >= 0;
+
+    /// <summary>The zone painted on the tile (None off the plot).</summary>
+    public ZoneType GetZone(TilePos t) => InPlot(t) ? (ZoneType)_zone[t.Z * WidthTiles + t.X] : ZoneType.None;
 
     /// <summary>True if the tile has an indoor floor (not bare ground, and not an outdoor surface).</summary>
     public bool HasIndoorFloor(TilePos t)
@@ -196,6 +217,38 @@ public sealed class BuildingModel
         return false;
     }
 
+    /// <summary>
+    /// A copy of this building on a larger plot. Everything keeps its place relative to the old plot,
+    /// which sits <paramref name="addLowX"/> and <paramref name="addLowZ"/> metres in from the new plot's
+    /// minimum corner. Ids are preserved.
+    /// </summary>
+    public BuildingModel Expanded(int addLowX, int addHighX, int addLowZ, int addHighZ)
+    {
+        if (addLowX < 0 || addHighX < 0 || addLowZ < 0 || addHighZ < 0)
+            throw new ArgumentOutOfRangeException(nameof(addLowX), "A plot can only grow.");
+
+        const int n = GridConstants.CellsPerTile;
+        var copy = new BuildingModel(Registry, WidthTiles + addLowX + addHighX, DepthTiles + addLowZ + addHighZ);
+        for (int z = 0; z < DepthTiles; z++)
+            for (int x = 0; x < WidthTiles; x++)
+            {
+                copy._floor[(z + addLowZ) * copy.WidthTiles + x + addLowX] = _floor[z * WidthTiles + x];
+                copy._zone[(z + addLowZ) * copy.WidthTiles + x + addLowX] = _zone[z * WidthTiles + x];
+            }
+
+        foreach ((EdgePos e, WallSegment w) in _walls)
+            copy._walls[new EdgePos(e.X + addLowX, e.Z + addLowZ, e.Axis)] = w;
+
+        foreach (PlacedObject o in _objects.Values)
+            copy.AddObject(o with { Position = new CellPos(o.Position.X + addLowX * n, o.Position.Z + addLowZ * n) });
+
+        foreach (PlacedOpening o in _openings.Values)
+            copy.AddOpening(o with { Start = new EdgePos(o.Start.X + addLowX, o.Start.Z + addLowZ, o.Start.Axis) });
+
+        copy._nextId = Math.Max(copy._nextId, _nextId);
+        return copy;
+    }
+
     // ---- mutations (internal: use construction commands) ----
 
     internal int AllocateId() => _nextId++;
@@ -210,6 +263,10 @@ public sealed class BuildingModel
     internal void SetFloorRaw(TilePos t, int materialIndex) => _floor[t.Z * WidthTiles + t.X] = (ushort)(materialIndex + 1);
 
     internal void NotifyFloorChanged(TileRect rect) => FloorChanged?.Invoke(rect);
+
+    internal void SetZoneRaw(TilePos t, ZoneType zone) => _zone[t.Z * WidthTiles + t.X] = (byte)zone;
+
+    internal void NotifyZoneChanged(TileRect rect) => ZoneChanged?.Invoke(rect);
 
     internal void SetWallRaw(EdgePos e, WallSegment wall) => _walls[e] = wall;
 
@@ -250,6 +307,22 @@ public sealed class BuildingModel
         _objects.Remove(id);
         ObjectRemoved?.Invoke(obj);
     }
+
+    /// <summary>Adds an object without raising an event. Used by group moves, which report once at the end.</summary>
+    internal void AddObjectSilently(PlacedObject obj)
+    {
+        _objects.Add(obj.Id, obj);
+        Stamp(obj, obj.Id, +1);
+    }
+
+    /// <summary>Removes an object without raising an event.</summary>
+    internal void RemoveObjectSilently(int id)
+    {
+        Stamp(_objects[id], 0, -1);
+        _objects.Remove(id);
+    }
+
+    internal void NotifyObjectMoved(PlacedObject before, PlacedObject after) => ObjectMoved?.Invoke(before, after);
 
     internal void MoveObject(int id, CellPos position, Rotation rotation)
     {
@@ -334,6 +407,18 @@ public static class Footprints
         (int w0, int d0) = Size(def, from);
         (int w1, int d1) = Size(def, to);
         return new CellPos(position.X + (w0 - w1) / 2, position.Z + (d0 - d1) / 2);
+    }
+
+    /// <summary>
+    /// Where an object ends up when it is turned a quarter turn (R0 to R90) about a pivot cell corner,
+    /// as part of rotating a group. Returns its new minimum corner and rotation.
+    /// </summary>
+    public static (CellPos Position, Rotation Rotation) RotateAbout(EquipmentDef def, CellPos position, Rotation rotation, CellPos pivot)
+    {
+        (int w, int d) = Size(def, rotation);
+        int x = position.X - pivot.X, z = position.Z - pivot.Z;
+        // A quarter turn maps (x, z) to (z, -x): the rectangle [x, x+w) x [z, z+d) becomes [z, z+d) x [-(x+w), -x).
+        return (new CellPos(pivot.X + z, pivot.Z - (x + w)), rotation.Next());
     }
 
     /// <summary>The walk-through zone on both sides of an opening (not clipped to the plot).</summary>

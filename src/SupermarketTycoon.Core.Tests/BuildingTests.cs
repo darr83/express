@@ -397,6 +397,167 @@ public class OpeningTests
     }
 }
 
+public class GroupTests
+{
+    private static Simulation Floored()
+    {
+        Simulation sim = TestWorld.Sim();
+        sim.Construction.Execute(new PaintFloorCommand(new TileRect(0, 0, 20, 20), 0));
+        sim.Construction.ClearHistory();
+        return sim;
+    }
+
+    [Fact]
+    public void GroupMovesTogetherEvenThroughItsOwnSpace()
+    {
+        Simulation sim = Floored();
+        var a = new PlaceObjectCommand(TestWorld.Crate, new CellPos(20, 20), Rotation.R0);
+        var b = new PlaceObjectCommand(TestWorld.Crate, new CellPos(24, 20), Rotation.R0);
+        sim.Construction.Execute(a);
+        sim.Construction.Execute(b);
+
+        // Shift both by one crate width: A lands exactly where B was.
+        var move = new TransformObjectsCommand(new[]
+        {
+            (a.ObjectId, new CellPos(24, 20), Rotation.R0),
+            (b.ObjectId, new CellPos(28, 20), Rotation.R0),
+        });
+        Assert.True(sim.Construction.Execute(move).Ok);
+        Assert.Equal(a.ObjectId, sim.Building.GetObjectIdAt(new CellPos(24, 20)));
+        Assert.Equal(b.ObjectId, sim.Building.GetObjectIdAt(new CellPos(28, 20)));
+        Assert.Equal(0, sim.Building.GetObjectIdAt(new CellPos(20, 20)));
+
+        sim.Construction.Undo();
+        Assert.Equal(a.ObjectId, sim.Building.GetObjectIdAt(new CellPos(20, 20)));
+        Assert.Equal(b.ObjectId, sim.Building.GetObjectIdAt(new CellPos(24, 20)));
+        Assert.Equal(0, sim.Building.GetObjectIdAt(new CellPos(28, 20)));
+        Assert.True(sim.Construction.Redo());
+        Assert.Equal(b.ObjectId, sim.Building.GetObjectIdAt(new CellPos(28, 20)));
+    }
+
+    [Fact]
+    public void ValidatingAGroupMoveChangesNothing()
+    {
+        Simulation sim = Floored();
+        var a = new PlaceObjectCommand(TestWorld.Crate, new CellPos(20, 20), Rotation.R0);
+        var b = new PlaceObjectCommand(TestWorld.Crate, new CellPos(24, 20), Rotation.R0);
+        sim.Construction.Execute(a);
+        sim.Construction.Execute(b);
+        int moved = 0;
+        sim.Building.ObjectMoved += (_, _) => moved++;
+
+        var move = new TransformObjectsCommand(new[]
+        {
+            (a.ObjectId, new CellPos(24, 20), Rotation.R0),
+            (b.ObjectId, new CellPos(28, 20), Rotation.R0),
+        });
+        Assert.True(move.Validate(sim.Building).Ok);
+        Assert.Equal(new CellPos(20, 20), sim.Building.Objects[a.ObjectId].Position);
+        Assert.Equal(a.ObjectId, sim.Building.GetObjectIdAt(new CellPos(20, 20)));
+        Assert.Equal(b.ObjectId, sim.Building.GetObjectIdAt(new CellPos(24, 20)));
+        Assert.Equal(0, sim.Building.GetObjectIdAt(new CellPos(28, 20)));
+        Assert.Equal(0, moved);
+    }
+
+    [Fact]
+    public void GroupMoveIsAllOrNothing()
+    {
+        Simulation sim = Floored();
+        var a = new PlaceObjectCommand(TestWorld.Crate, new CellPos(20, 20), Rotation.R0);
+        var b = new PlaceObjectCommand(TestWorld.Crate, new CellPos(24, 20), Rotation.R0);
+        var blocker = new PlaceObjectCommand(TestWorld.Crate, new CellPos(40, 20), Rotation.R0);
+        sim.Construction.Execute(a);
+        sim.Construction.Execute(b);
+        sim.Construction.Execute(blocker);
+
+        var move = new TransformObjectsCommand(new[]
+        {
+            (a.ObjectId, new CellPos(34, 20), Rotation.R0),
+            (b.ObjectId, new CellPos(38, 20), Rotation.R0),   // overlaps the blocker
+        });
+        Assert.Equal(PlacementError.BlockedByObject, sim.Construction.Execute(move).Error);
+        Assert.Equal(new CellPos(20, 20), sim.Building.Objects[a.ObjectId].Position);
+        Assert.Equal(a.ObjectId, sim.Building.GetObjectIdAt(new CellPos(20, 20)));
+        Assert.Equal(b.ObjectId, sim.Building.GetObjectIdAt(new CellPos(24, 20)));
+        Assert.Equal(0, sim.Building.GetObjectIdAt(new CellPos(34, 20)));
+
+        Assert.Equal(PlacementError.NothingToDo, sim.Construction.Execute(new TransformObjectsCommand(new[] { (a.ObjectId, new CellPos(20, 20), Rotation.R0) })).Error);
+    }
+
+    [Fact]
+    public void FourQuarterTurnsAboutAPivotReturnToTheStart()
+    {
+        var def = TestWorld.Registry().Equipment[TestWorld.Island];
+        var pivot = new CellPos(30, 30);
+        (CellPos p, Rotation r) = (new CellPos(34, 26), Rotation.R0);
+        (CellPos p1, Rotation r1) = Footprints.RotateAbout(def, p, r, pivot);
+        // Footprint 8 x 4 at (34, 26) relative to the pivot is x 4..12, z -4..0; turned it is x -4..0, z -12..-4.
+        Assert.Equal(new CellPos(26, 18), p1);
+        Assert.Equal(Rotation.R90, r1);
+        Assert.Equal(new CellRect(26, 18, 4, 8), Footprints.Footprint(def, p1, r1));
+        for (int i = 0; i < 3; i++) (p1, r1) = Footprints.RotateAbout(def, p1, r1, pivot);
+        Assert.Equal(p, p1);
+        Assert.Equal(r, r1);
+    }
+}
+
+public class PlotTests
+{
+    [Fact]
+    public void ExpandingKeepsEverythingInPlace()
+    {
+        Simulation sim = TestWorld.Sim(10, 10);
+        sim.Construction.Execute(new PaintFloorCommand(new TileRect(1, 1, 6, 6), 0));
+        sim.Construction.Execute(new BuildWallsCommand(ConstructionSystem.EdgesAroundRect(1, 1, 7, 7), 1));
+        var door = new PlaceOpeningCommand(TestWorld.Door, new EdgePos(3, 7, EdgeAxis.X), true);
+        sim.Construction.Execute(door);
+        var shelf = new PlaceObjectCommand(TestWorld.Shelf, new CellPos(8, 8), Rotation.R0);
+        sim.Construction.Execute(shelf);
+
+        Simulation bigger = sim.WithExpandedPlot(4, 2, 8, 0);
+        BuildingModel b = bigger.Building;
+        Assert.Equal(16, b.WidthTiles);
+        Assert.Equal(18, b.DepthTiles);
+        Assert.True(b.HasFloor(new TilePos(5, 9)));
+        Assert.False(b.HasFloor(new TilePos(1, 1)));
+        Assert.Equal(1, b.Walls[new EdgePos(5, 9, EdgeAxis.X)].MaterialIndex);
+        Assert.Equal(sim.Building.Walls.Count, b.Walls.Count);
+        Assert.Equal(new EdgePos(7, 15, EdgeAxis.X), b.Openings[door.OpeningId].Start);
+        Assert.True(b.Openings[door.OpeningId].Flipped);
+        Assert.Equal(new CellPos(8 + 16, 8 + 32), b.Objects[shelf.ObjectId].Position);
+        Assert.Equal(shelf.ObjectId, b.GetObjectIdAt(new CellPos(24, 40)));
+        Assert.Equal(1, b.GetClearanceCount(new CellPos(24, 42)));
+        Assert.Equal(1, b.GetDoorZoneCount(new CellPos(28, 60)));
+
+        // New things get fresh ids, and the new land is usable.
+        var crate = new PlaceObjectCommand(TestWorld.Crate, new CellPos(0, 0), Rotation.R0);
+        Assert.True(bigger.Construction.Execute(crate).Ok);
+        Assert.True(crate.ObjectId > shelf.ObjectId && crate.ObjectId > door.OpeningId);
+    }
+}
+
+public class WindowTests
+{
+    [Fact]
+    public void WindowsNeedAWallButNoClearSpace()
+    {
+        var r = TestWorld.Registry();
+        r.AddOpening(new Definitions.OpeningDef { Id = "window", DisplayName = "Window", Kind = Definitions.OpeningKind.Window, SpanTiles = 1, ClearanceCells = 0 });
+        var sim = new Simulation(r, new GameSettings { PlotWidthTiles = 12, PlotDepthTiles = 12 });
+        sim.Construction.Execute(new PaintFloorCommand(new TileRect(2, 2, 6, 6), 0));
+        sim.Construction.Execute(new BuildWallsCommand(ConstructionSystem.EdgesAroundRect(2, 2, 8, 8), 0));
+        int window = r.Openings.IndexOf("window");
+
+        // Equipment may stand right in front of a window, and a window may go in behind equipment.
+        Assert.True(sim.Construction.Execute(new PlaceObjectCommand(TestWorld.Shelf, new CellPos(8, 8), Rotation.R0)).Ok);
+        Assert.True(sim.Construction.Execute(new PlaceOpeningCommand(window, new EdgePos(2, 2, EdgeAxis.X), false)).Ok);
+        Assert.True(sim.Construction.Execute(new PlaceOpeningCommand(window, new EdgePos(5, 2, EdgeAxis.X), false)).Ok);
+        Assert.True(sim.Construction.Execute(new PlaceObjectCommand(TestWorld.Crate, new CellPos(20, 8), Rotation.R0)).Ok);
+        Assert.Equal(PlacementError.NeedsWall, sim.Construction.Execute(new PlaceOpeningCommand(window, new EdgePos(5, 5, EdgeAxis.X), false)).Error);
+        Assert.Equal(PlacementError.OpeningAlreadyThere, sim.Construction.Execute(new PlaceOpeningCommand(TestWorld.Door, new EdgePos(5, 2, EdgeAxis.X), false)).Error);
+    }
+}
+
 public class HistoryTests
 {
     [Fact]

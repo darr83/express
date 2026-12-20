@@ -1,0 +1,19 @@
+[gd_resource type="Resource" script_class="EquipmentDefinition" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://Scripts/Assets/EquipmentDefinition.cs" id="1_script"]
+[ext_resource type="PackedScene" path="res://Scenes/Fixtures/Departments/bakery_oven_1000.tscn" id="2_scene"]
+
+[resource]
+script = ExtResource("1_script")
+Id = "bakery_oven_1000"
+DisplayName = "Bakery oven"
+Category = 6
+SortOrder = 10
+Scene = ExtResource("2_scene")
+FootprintCells = Vector2i(4, 4)
+HeightM = 2.0
+ClearanceCells = 4
+BackClearanceCells = 0
+RequiresFloor = true
+Temperature = 0
+CostPence = 900000

@@ -24,6 +24,7 @@ public partial class BuildController : Node
     public PreviewLayer Preview { get; private set; } = null!;
     public ObjectView Objects { get; private set; } = null!;
     public WallView Walls { get; private set; } = null!;
+    public ZoneView Zones { get; private set; } = null!;
 
     /// <summary>The tool that is currently active.</summary>
     public BuildTool Tool => _tool;
@@ -31,18 +32,25 @@ public partial class BuildController : Node
     /// <summary>False while a dialog is open, so tools ignore the keyboard and mouse.</summary>
     public bool InputEnabled { get; set; } = true;
 
+    /// <summary>True while the current click should add to the selection (Shift or Ctrl held).</summary>
+    public bool AddToSelection { get; private set; }
+
+    /// <summary>The equipment last copied with Ctrl+C. It survives tool changes, new games and loads.</summary>
+    public ObjectGroup? Clipboard { get; set; }
+
     public event Action? ToolChanged;
 
     /// <summary>A message for the hint bar: text and whether it is an error. Empty text clears it.</summary>
     public event Action<string, bool>? MessageChanged;
 
-    public void Setup(AssetRegistry assets, IsometricCameraRig camera, PreviewLayer preview, ObjectView objects, WallView walls)
+    public void Setup(AssetRegistry assets, IsometricCameraRig camera, PreviewLayer preview, ObjectView objects, WallView walls, ZoneView zones)
     {
         Assets = assets;
         Camera = camera;
         Preview = preview;
         Objects = objects;
         Walls = walls;
+        Zones = zones;
         Preview.SetWallMesh(assets.WallMesh);
     }
 
@@ -66,6 +74,9 @@ public partial class BuildController : Node
         _tool.PointerMoved(Camera.GroundPoint(_lastScreen), _lastScreen);
     }
 
+    /// <summary>Tells the interface that the active tool's title or hint changed.</summary>
+    public void RefreshToolText() => ToolChanged?.Invoke();
+
     public void ShowMessage(string text, bool isError = false) => MessageChanged?.Invoke(text, isError);
 
     public void ClearMessage() => MessageChanged?.Invoke("", false);
@@ -78,6 +89,13 @@ public partial class BuildController : Node
     public void Redo()
     {
         if (Sim.Construction.Redo()) ShowMessage("Redone");
+    }
+
+    /// <summary>Starts placing a copy of whatever was last copied.</summary>
+    public void Paste()
+    {
+        if (Clipboard is null) ShowMessage("Nothing has been copied yet", isError: true);
+        else SetTool(new PasteTool(Clipboard));
     }
 
     private void OnHistoryChanged()
@@ -99,6 +117,7 @@ public partial class BuildController : Node
 
             case InputEventMouseButton { ButtonIndex: MouseButton.Left } button:
                 _lastScreen = button.Position;
+                AddToSelection = button.ShiftPressed || button.CtrlPressed;
                 if (button.Pressed) _tool.PrimaryPressed(Camera.GroundPoint(button.Position), button.Position);
                 else _tool.PrimaryReleased(Camera.GroundPoint(button.Position), button.Position);
                 GetViewport().SetInputAsHandled();
@@ -124,6 +143,8 @@ public partial class BuildController : Node
         else if (key.IsAction(InputSetup.RotateObject, true)) _tool.Rotate();
         else if (key.IsAction(InputSetup.DeleteObject, true)) _tool.Delete();
         else if (key.IsAction(InputSetup.Duplicate, true)) _tool.Duplicate();
+        else if (key.IsAction(InputSetup.Copy, true)) _tool.Copy();
+        else if (key.IsAction(InputSetup.Paste, true)) Paste();
         else if (key.IsAction(InputSetup.Cancel, true)) CancelOrSelect();
         else return;
 

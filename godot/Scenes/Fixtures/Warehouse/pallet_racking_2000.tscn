@@ -1,0 +1,5 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="PackedScene" path="res://Assets/Models/Warehouse/pallet_racking_2000.glb" id="1_model"]
+
+[node name="PalletRacking2000" instance=ExtResource("1_model")]
