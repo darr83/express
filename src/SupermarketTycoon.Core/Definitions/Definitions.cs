@@ -65,7 +65,34 @@ public sealed record EquipmentDef
 
     /// <summary>Purchase price in pence. Recorded now; charged once the finance system exists.</summary>
     public long CostPence { get; init; }
+
+    /// <summary>The shelves products can be put on, from the bottom up. Empty for equipment that holds no products.</summary>
+    public IReadOnlyList<ShelfLevelDef> Shelves { get; init; } = Array.Empty<ShelfLevelDef>();
+
+    /// <summary>Usable width of each shelf in metres.</summary>
+    public float ShelfWidthM { get; init; }
+
+    /// <summary>True if the same shelves are repeated on the back, shopped from behind.</summary>
+    public bool DoubleSided { get; init; }
+
+    /// <summary>Department ids this equipment may hold. Empty means anything of the right temperature.</summary>
+    public IReadOnlyList<string> AllowedDepartments { get; init; } = Array.Empty<string>();
+
+    /// <summary>Wholesale cases of back stock this equipment can store (warehouse racking, cold stores).</summary>
+    public int StorageCases { get; init; }
+
+    public bool IsStockable => Shelves.Count > 0;
+
+    /// <summary>Number of separately planned shelves: levels, doubled for double-sided units.</summary>
+    public int ShelfCount => Shelves.Count * (DoubleSided ? 2 : 1);
 }
+
+/// <summary>One shelf of a piece of equipment, in metres, measured on the model.</summary>
+/// <param name="HeightM">Height of the shelf surface above the floor.</param>
+/// <param name="DepthM">Usable depth, front to back.</param>
+/// <param name="FrontOffsetM">Distance from the front edge of the footprint to the front of the shelf.</param>
+/// <param name="ClearHeightM">Room above the shelf surface for products.</param>
+public sealed record ShelfLevelDef(float HeightM, float DepthM, float FrontOffsetM, float ClearHeightM);
 
 public enum OpeningKind
 {
@@ -163,6 +190,9 @@ public sealed class DefinitionRegistry
     public DefTable<OpeningDef> Openings { get; } = new(d => d.Id);
     public DefTable<FloorMaterialDef> FloorMaterials { get; } = new(d => d.Id);
     public DefTable<WallMaterialDef> WallMaterials { get; } = new(d => d.Id);
+
+    /// <summary>Every product that can be stocked.</summary>
+    public Products.ProductCatalog Products { get; } = new();
 
     public void AddEquipment(EquipmentDef def)
     {

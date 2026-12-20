@@ -16,12 +16,14 @@ public sealed class AssetRegistry
     private const string EquipmentDir = "res://Data/Equipment";
     private const string OpeningsDir = "res://Data/Openings";
     private const string MaterialsFile = "res://Data/Building/materials.json";
+    private const string ProductsDir = "res://Data/Products";
     private const string WallScene = "res://Scenes/Fixtures/Buildings/wall_segment.tscn";
 
     private readonly List<EquipmentDefinition> _equipment = new();
     private readonly List<OpeningDefinition> _openings = new();
     private readonly List<Color> _floorColors = new();
     private readonly List<Color> _wallColors = new();
+    private readonly List<Color> _productColors = new();
 
     private AssetRegistry()
     {
@@ -37,6 +39,9 @@ public sealed class AssetRegistry
     public OpeningDefinition Opening(int index) => _openings[index];
     public Color FloorColor(int index) => _floorColors[index];
     public Color WallColor(int index) => _wallColors[index];
+
+    /// <summary>Pack colour of a product, used for the simple pack shapes on the shelves.</summary>
+    public Color ProductColor(int index) => _productColors[index];
 
     public static AssetRegistry Load()
     {
@@ -63,6 +68,17 @@ public sealed class AssetRegistry
             registry.Core.AddOpening(def.ToCore());
             registry._openings.Add(def);
         }
+
+        // Products: one JSON file per department. Dropping a new file in the folder adds a department.
+        foreach (string raw in DirAccess.GetFilesAt(ProductsDir).OrderBy(f => f, StringComparer.Ordinal))
+        {
+            if (!raw.EndsWith(".json", StringComparison.Ordinal)) continue;
+            string path = $"{ProductsDir}/{raw}";
+            registry.Core.Products.AddDepartmentJson(FileAccess.GetFileAsString(path), path);
+        }
+
+        foreach (Core.Products.ProductDef p in registry.Core.Products.Products) registry._productColors.Add(new Color(p.Color));
+        if (registry.Core.Products.Count == 0) GD.PushWarning($"No products found in {ProductsDir}.");
 
         registry.WallMesh = ExtractMesh(WallScene);
         return registry;

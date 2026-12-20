@@ -45,7 +45,7 @@ public partial class BuildMenu : Control
 
         var categories = new PanelContainer { Name = "Categories" };
         categories.SetAnchorsAndOffsetsPreset(LayoutPreset.TopLeft);
-        categories.Position = new Vector2(8, 60);
+        categories.Position = new Vector2(8, 96);
         AddChild(categories);
         var margin = UIRoot.Margin(8, 8);
         categories.AddChild(margin);

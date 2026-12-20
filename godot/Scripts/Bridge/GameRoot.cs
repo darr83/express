@@ -101,5 +101,8 @@ public partial class GameRoot : Node
         Sim = sim;
         HasUnsavedChanges = false;
         sim.Construction.HistoryChanged += () => HasUnsavedChanges = true;
+        sim.Stock.FixtureChanged += _ => HasUnsavedChanges = true;
+        sim.Stock.WarehouseChanged += () => HasUnsavedChanges = true;
+        sim.Stock.PriceChanged += _ => HasUnsavedChanges = true;
     }
 }

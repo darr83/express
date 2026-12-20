@@ -19,6 +19,14 @@ internal static class TestWorld
         r.AddEquipment(new EquipmentDef { Id = "crate", DisplayName = "Crate", Category = BuildCategory.WarehouseEquipment, WidthCells = 4, DepthCells = 4, RequiresFloor = false });
         // 2 m x 1 m island freezer reached from both long sides.
         r.AddEquipment(new EquipmentDef { Id = "island", DisplayName = "Island", Category = BuildCategory.Refrigeration, WidthCells = 8, DepthCells = 4, ClearanceCells = 4, BackClearanceCells = 4 });
+        // A 1 m chilled cabinet with three shelves, a double-sided ambient gondola, and warehouse storage.
+        var shelves = new[] { new ShelfLevelDef(0.2f, 0.4f, 0.05f, 0.30f), new ShelfLevelDef(0.6f, 0.4f, 0.05f, 0.30f), new ShelfLevelDef(1.0f, 0.4f, 0.05f, 0.35f) };
+        r.AddEquipment(new EquipmentDef { Id = "chiller", DisplayName = "Chiller", Category = BuildCategory.Refrigeration, WidthCells = 4, DepthCells = 4, ClearanceCells = 4, Temperature = TemperatureClass.Chilled, Shelves = shelves, ShelfWidthM = 0.94f });
+        r.AddEquipment(new EquipmentDef { Id = "gondola", DisplayName = "Gondola", Category = BuildCategory.Shelving, WidthCells = 4, DepthCells = 4, ClearanceCells = 4, BackClearanceCells = 4, Shelves = shelves, ShelfWidthM = 0.94f, DoubleSided = true });
+        r.AddEquipment(new EquipmentDef { Id = "racking", DisplayName = "Racking", Category = BuildCategory.WarehouseEquipment, WidthCells = 8, DepthCells = 4, StorageCases = 10 });
+        r.AddEquipment(new EquipmentDef { Id = "cold_store", DisplayName = "Cold store", Category = BuildCategory.WarehouseEquipment, WidthCells = 8, DepthCells = 4, StorageCases = 6, Temperature = TemperatureClass.Chilled });
+        r.Products.AddDepartmentJson(ProductsJson, "test.json");
+        r.Products.AddDepartmentJson(DairyJson, "dairy.json");
         r.AddOpening(new OpeningDef { Id = "door", DisplayName = "Door", Kind = OpeningKind.Door, SpanTiles = 1 });
         r.AddOpening(new OpeningDef { Id = "double_door", DisplayName = "Double door", Kind = OpeningKind.Door, SpanTiles = 2 });
         return r;
@@ -26,6 +34,31 @@ internal static class TestWorld
 
     public static Simulation Sim(int width = 20, int depth = 20) =>
         new(Registry(), new GameSettings { PlotWidthTiles = width, PlotDepthTiles = depth });
+
+    private const string ProductsJson = """
+        { "department": "grocery", "name": "Grocery", "order": 1, "storage": "Ambient", "subgroups": ["Beans", "Cola"],
+          "products": [
+            { "id": "beans", "name": "Beans", "brand": "Testco", "tier": "standard", "subgroup": "Beans", "package": "tin", "size": "400 g",
+              "dims": [75, 110, 75], "stack": 3, "case": 12, "cost": 40, "rrp": 80, "life": 700, "demand": 1.5, "quality": 0.6 },
+            { "id": "cola_can", "line": "cola", "name": "Cola", "brand": "Fizz", "tier": "branded", "subgroup": "Cola", "package": "can", "size": "330 ml",
+              "dims": [66, 115, 66], "stack": 2, "case": 24, "cost": 50, "rrp": 90, "life": 270, "demand": 1.8, "quality": 0.7 },
+            { "id": "cola_big", "line": "cola", "name": "Cola", "brand": "Fizz", "tier": "branded", "subgroup": "Cola", "package": "bottle", "size": "2 L",
+              "dims": [105, 330, 105], "stack": 1, "case": 6, "cost": 120, "rrp": 200, "life": 180, "demand": 1.0, "quality": 0.7 }
+          ] }
+        """;
+
+    private const string DairyJson = """
+        { "department": "dairy", "name": "Dairy", "order": 2, "storage": "Chilled", "subgroups": ["Milk"],
+          "products": [
+            { "id": "milk", "name": "Milk", "brand": "Dale", "tier": "standard", "subgroup": "Milk", "package": "bottle", "size": "2 pints",
+              "dims": [105, 250, 105], "stack": 1, "case": 6, "cost": 80, "rrp": 125, "life": 8, "demand": 2.0, "quality": 0.6 }
+          ] }
+        """;
+
+    public const int Chiller = 3;
+    public const int Gondola = 4;
+    public const int Racking = 5;
+    public const int ColdStore = 6;
 
     public const int Shelf = 0;
     public const int Crate = 1;

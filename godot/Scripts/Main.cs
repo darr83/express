@@ -17,6 +17,7 @@ public partial class Main : Node3D
 {
     private DirectionalLight3D _sun = null!;
     private bool _gridVisible = true;
+    private int _resumeSpeed = 1;
 
     public IsometricCameraRig CameraRig { get; private set; } = null!;
     public GroundView Ground { get; private set; } = null!;
@@ -24,6 +25,7 @@ public partial class Main : Node3D
     public WallView Walls { get; private set; } = null!;
     public ObjectView Objects { get; private set; } = null!;
     public ZoneView Zones { get; private set; } = null!;
+    public ProductView Products { get; private set; } = null!;
     public ThumbnailRenderer Thumbnails { get; private set; } = null!;
     public PreviewLayer Preview { get; private set; } = null!;
     public BuildController Build { get; private set; } = null!;
@@ -53,6 +55,7 @@ public partial class Main : Node3D
         Walls = new WallView { Name = "Walls" };
         Objects = new ObjectView { Name = "Objects" };
         Zones = new ZoneView { Name = "Zones" };
+        Products = new ProductView { Name = "Products" };
         Thumbnails = new ThumbnailRenderer { Name = "Thumbnails" };
         Preview = new PreviewLayer { Name = "Preview" };
         Build = new BuildController { Name = "BuildController" };
@@ -63,6 +66,7 @@ public partial class Main : Node3D
         AddChild(Walls);
         AddChild(Objects);
         AddChild(Zones);
+        AddChild(Products);
         AddChild(Thumbnails);
         AddChild(Preview);
         AddChild(Build);
@@ -87,6 +91,7 @@ public partial class Main : Node3D
         Walls.Bind(sim, game.Assets, CameraRig);
         Objects.Bind(sim, game.Assets);
         Zones.Bind(sim, CameraRig);
+        Products.Bind(sim, game.Assets, Objects);
         Build.Bind(sim);
         CameraRig.FramePlot(sim.Building.WidthTiles, sim.Building.DepthTiles);
         UI.BindSimulation(sim);
@@ -94,6 +99,8 @@ public partial class Main : Node3D
 
     public override void _Process(double delta)
     {
+        GameRoot.Instance.Sim.Tick(delta);
+
         // Shadows must reach everything the camera can see, however far back it is.
         _sun.DirectionalShadowMaxDistance = CameraRig.Camera.Position.Z + CameraRig.Camera.Size * 1.2f;
     }
@@ -103,8 +110,25 @@ public partial class Main : Node3D
         if (@event is not InputEventKey { Pressed: true, Echo: false } || !Build.InputEnabled) return;
         if (@event.IsAction(InputSetup.CycleWalls, true)) CycleWallMode();
         else if (@event.IsAction(InputSetup.ToggleGrid, true)) SetGridVisible(!_gridVisible);
+        else if (@event.IsAction(InputSetup.TogglePause, true)) TogglePause();
+        else if (@event.IsAction(InputSetup.Speed1, true)) GameRoot.Instance.Sim.Clock.SetSpeed(1);
+        else if (@event.IsAction(InputSetup.Speed2, true)) GameRoot.Instance.Sim.Clock.SetSpeed(2);
+        else if (@event.IsAction(InputSetup.Speed3, true)) GameRoot.Instance.Sim.Clock.SetSpeed(4);
+        else if (@event.IsAction(InputSetup.Speed4, true)) GameRoot.Instance.Sim.Clock.SetSpeed(8);
         else return;
         GetViewport().SetInputAsHandled();
+    }
+
+    /// <summary>Pauses the clock, or resumes it at the speed it last ran at.</summary>
+    public void TogglePause()
+    {
+        Core.Time.GameClock clock = GameRoot.Instance.Sim.Clock;
+        if (clock.Speed == 0) clock.SetSpeed(_resumeSpeed);
+        else
+        {
+            _resumeSpeed = clock.Speed;
+            clock.SetSpeed(0);
+        }
     }
 
     public void CycleWallMode()

@@ -1,6 +1,10 @@
 using SupermarketTycoon.Core.Building;
 using SupermarketTycoon.Core.Construction;
+using System;
 using SupermarketTycoon.Core.Definitions;
+using SupermarketTycoon.Core.Economy;
+using SupermarketTycoon.Core.Stock;
+using SupermarketTycoon.Core.Time;
 
 namespace SupermarketTycoon.Core;
 
@@ -12,6 +16,12 @@ public sealed record GameSettings
 
     /// <summary>Plot depth along Z in metres.</summary>
     public int PlotDepthTiles { get; init; } = 32;
+
+    /// <summary>Money in the bank at the start, in pence.</summary>
+    public long StartingMoneyPence { get; init; } = 75_000_00;
+
+    /// <summary>Sandbox option: build and buy without limit.</summary>
+    public bool UnlimitedMoney { get; init; }
 }
 
 /// <summary>
@@ -24,15 +34,72 @@ public sealed class Simulation
     public const string GameVersion = "0.1.0";
 
     public Simulation(DefinitionRegistry registry, GameSettings settings)
-        : this(registry, new BuildingModel(registry, settings.PlotWidthTiles, settings.PlotDepthTiles))
+        : this(registry, new BuildingModel(registry, settings.PlotWidthTiles, settings.PlotDepthTiles), settings)
     {
     }
 
-    internal Simulation(DefinitionRegistry registry, BuildingModel building)
+    internal Simulation(DefinitionRegistry registry, BuildingModel building, GameSettings? settings = null)
     {
+        Settings = settings ?? new GameSettings { PlotWidthTiles = building.WidthTiles, PlotDepthTiles = building.DepthTiles };
         Registry = registry;
         Building = building;
         Construction = new ConstructionSystem(building);
+        Clock = new GameClock();
+        Finance = new Finance(Settings.StartingMoneyPence, Settings.UnlimitedMoney);
+        Stock = new StoreStock(building, registry.Products, Clock, Finance);
+        Clock.DayStarted += OnDayStarted;
+    }
+
+    /// <summary>
+    /// Continues another simulation on a replacement building (a larger plot). The clock, money and stock
+    /// carry over; the old simulation must not be used again.
+    /// </summary>
+    private Simulation(Simulation previous, BuildingModel building)
+    {
+        previous.Clock.DayStarted -= previous.OnDayStarted;
+        Settings = previous.Settings with { PlotWidthTiles = building.WidthTiles, PlotDepthTiles = building.DepthTiles };
+        Registry = previous.Registry;
+        Building = building;
+        Construction = new ConstructionSystem(building);
+        Clock = previous.Clock;
+        Finance = previous.Finance;
+        Stock = new StoreStock(building, Registry.Products, Clock, Finance);
+        Stock.AdoptState(previous.Stock);
+        Clock.DayStarted += OnDayStarted;
+    }
+
+    public GameSettings Settings { get; }
+    public GameClock Clock { get; }
+    public Finance Finance { get; }
+    public StoreStock Stock { get; }
+
+    /// <summary>
+    /// Advances the whole simulation by a slice of real time, scaled by the game speed. Called once per
+    /// frame by the game; tests call it directly.
+    /// </summary>
+    public void Tick(double realSeconds)
+    {
+        if (Clock.Speed == 0 || realSeconds <= 0) return;
+        AdvanceMinutes(realSeconds * Clock.Speed);
+    }
+
+    /// <summary>Advances the simulation by a number of game minutes, whatever the speed setting.</summary>
+    public void AdvanceMinutes(double minutes)
+    {
+        // Long jumps are cut into steps so that nothing is skipped over.
+        const double step = 0.5;
+        while (minutes > 0)
+        {
+            double slice = Math.Min(step, minutes);
+            minutes -= slice;
+            Clock.AdvanceMinutes(slice);
+        }
+    }
+
+    private void OnDayStarted(int day)
+    {
+        Finance.StartDay(day);
+        Stock.RemoveExpired(day);
     }
 
     /// <summary>Largest plot side, in metres, that expansion will allow.</summary>
@@ -43,7 +110,7 @@ public sealed class Simulation
     /// side. The construction history does not carry over.
     /// </summary>
     public Simulation WithExpandedPlot(int addLowX, int addHighX, int addLowZ, int addHighZ) =>
-        new(Registry, Building.Expanded(addLowX, addHighX, addLowZ, addHighZ));
+        new(this, Building.Expanded(addLowX, addHighX, addLowZ, addHighZ));
 
     public DefinitionRegistry Registry { get; }
     public BuildingModel Building { get; }

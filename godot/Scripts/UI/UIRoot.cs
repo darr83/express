@@ -36,6 +36,17 @@ public partial class UIRoot : CanvasLayer
     private AcceptDialog _notice = null!;
     private System.Action? _onConfirm;
     private bool _statsDirty = true;
+    private bool _shownInDebt;
+    private bool _hudColoured;
+    private Label _clock = null!;
+    private Label _money = null!;
+    private Label _today = null!;
+    private readonly Button[] _speedButtons = new Button[Core.Time.GameClock.Speeds.Length];
+    private ProductsWindow _products = null!;
+    private FixturePanel _fixture = null!;
+
+    public ProductsWindow Products => _products;
+    public FixturePanel Fixture => _fixture;
 
     public void Setup(Main main)
     {
@@ -51,6 +62,14 @@ public partial class UIRoot : CanvasLayer
         _buildMenu = new BuildMenu { Name = "BuildMenu" };
         _root.AddChild(_buildMenu);
         _buildMenu.Setup(main.Build, GameRoot.Instance.Assets, main.Thumbnails, this);
+
+        _fixture = new FixturePanel { Name = "FixturePanel" };
+        _root.AddChild(_fixture);
+        _fixture.Setup(GameRoot.Instance.Assets);
+
+        _products = new ProductsWindow { Name = "ProductsWindow" };
+        _root.AddChild(_products);
+        _products.Setup();
 
         _saveLoad = new SaveLoadDialog { Name = "SaveLoadDialog" };
         _root.AddChild(_saveLoad);
@@ -88,6 +107,8 @@ public partial class UIRoot : CanvasLayer
         _sim = sim;
         _sim.Construction.HistoryChanged += OnHistoryChanged;
         _storeName.Text = GameRoot.Instance.StoreName;
+        _products.Bind(sim);
+        _fixture.Bind(sim);
         OnHistoryChanged();
         RefreshViewButtons();
         RefreshTool();
@@ -110,14 +131,53 @@ public partial class UIRoot : CanvasLayer
 
         var margin = Margin(10, 6);
         bar.AddChild(margin);
-        var row = new HBoxContainer();
-        row.AddThemeConstantOverride("separation", 8);
-        margin.AddChild(row);
+        var rows = new VBoxContainer();
+        rows.AddThemeConstantOverride("separation", 4);
+        margin.AddChild(rows);
 
+        // First row: the store, the clock and the money.
+        var hud = new HBoxContainer();
+        hud.AddThemeConstantOverride("separation", 8);
+        rows.AddChild(hud);
         _storeName = new Label { Text = "My Supermarket" };
         _storeName.AddThemeFontSizeOverride("font_size", 20);
-        row.AddChild(_storeName);
-        row.AddChild(new VSeparator());
+        hud.AddChild(_storeName);
+        hud.AddChild(new VSeparator());
+        _clock = new Label { CustomMinimumSize = new Vector2(190, 0) };
+        _clock.AddThemeFontSizeOverride("font_size", 18);
+        hud.AddChild(_clock);
+        string[] speedNames = { "Pause", "1×", "2×", "4×", "8×" };
+        string[] speedTips = { "Stop the clock (Space)", "Normal speed (1)", "Double speed (2)", "Four times speed (3)", "Eight times speed (4)" };
+        for (int i = 0; i < _speedButtons.Length; i++)
+        {
+            int speed = Core.Time.GameClock.Speeds[i];
+            _speedButtons[i] = MakeButton(speedNames[i], speedTips[i], () => _sim.Clock.SetSpeed(speed));
+            _speedButtons[i].ToggleMode = true;
+            hud.AddChild(_speedButtons[i]);
+        }
+
+        hud.AddChild(new VSeparator());
+        _money = new Label { TooltipText = "Money in the bank", MouseFilter = Control.MouseFilterEnum.Stop };
+        _money.AddThemeFontSizeOverride("font_size", 18);
+        hud.AddChild(_money);
+        _today = new Label { Modulate = new Color(1, 1, 1, 0.8f) };
+        hud.AddChild(_today);
+        hud.AddChild(new Control { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, MouseFilter = Control.MouseFilterEnum.Ignore });
+        hud.AddChild(MakeButton("Products", "Prices, stock and ordering for every product", () =>
+        {
+            if (_products.Visible) _products.Visible = false;
+            else _products.Open();
+        }));
+        hud.AddChild(MakeButton("Restock shelves", "Fill every shelf from the warehouse", () =>
+        {
+            int moved = _sim.Stock.RestockAll();
+            ShowStatus(moved > 0 ? $"Moved {moved} units from the warehouse to the shelves" : "Nothing to restock", moved == 0);
+        }));
+
+        // Second row: file, editing and view controls.
+        var row = new HBoxContainer();
+        row.AddThemeConstantOverride("separation", 8);
+        rows.AddChild(row);
 
         row.AddChild(MakeButton("New", "Start again with an empty plot", () => ConfirmDiscard("Start a new store?", () => GameRoot.Instance.NewGame(new GameSettings()))));
         row.AddChild(MakeButton("Save", "Save this store to a slot", () => _saveLoad.Open(SaveLoadDialog.Mode.Save)));
@@ -169,7 +229,10 @@ public partial class UIRoot : CanvasLayer
 
     public override void _Process(double delta)
     {
-        if (!_statsDirty || _sim is null) return;
+        if (_sim is null) return;
+        RefreshHud();
+        _fixture.ShowFor(_main.Build.Tool is Build.SelectTool { Selection.Count: 1 } select ? select.Selection[0] : 0);
+        if (!_statsDirty) return;
         _statsDirty = false;
         BuildingModel b = _sim.Building;
         int floor = 0;
@@ -180,6 +243,23 @@ public partial class UIRoot : CanvasLayer
         foreach (PlacedOpening o in b.Openings.Values)
             if (b.DefOf(o).Kind == OpeningKind.Window) windows++;
         _stats.Text = $"Plot {b.WidthTiles} × {b.DepthTiles} m   Floor {floor} m²   Doors {b.Openings.Count - windows}   Windows {windows}   Items {b.Objects.Count}";
+    }
+
+    private void RefreshHud()
+    {
+        Core.Time.GameClock clock = _sim.Clock;
+        _clock.Text = $"{clock.DateText}   {clock.TimeText}";
+        for (int i = 0; i < _speedButtons.Length; i++) _speedButtons[i].SetPressedNoSignal(Core.Time.GameClock.Speeds[i] == clock.Speed);
+        Core.Economy.Finance finance = _sim.Finance;
+        _money.Text = Core.Economy.Finance.Format(finance.Balance);
+        bool inDebt = finance.Balance < 0;
+        if (inDebt != _shownInDebt || !_hudColoured)
+        {
+            _shownInDebt = inDebt;
+            _hudColoured = true;
+            _money.AddThemeColorOverride("font_color", inDebt ? new Color("#ff7b6b") : new Color("#c8f0c8"));
+        }
+        _today.Text = $"Today: in {Core.Economy.Finance.Format(finance.Today.TotalIncome)}   out {Core.Economy.Finance.Format(finance.Today.TotalExpense)}";
     }
 
     // ---- hint bar ----
@@ -273,6 +353,15 @@ public partial class UIRoot : CanvasLayer
         _main.Build.InputEnabled = !_saveLoad.Visible && !_confirm.Visible && !_notice.Visible && !_prompt.Visible;
 
     // ---- helpers ----
+
+    /// <summary>An opaque background for windows that sit over the world.</summary>
+    public static StyleBoxFlat SolidPanel() => new()
+    {
+        BgColor = new Color("#262b33"),
+        BorderColor = new Color("#4a525e"),
+        BorderWidthLeft = 1, BorderWidthRight = 1, BorderWidthTop = 1, BorderWidthBottom = 1,
+        CornerRadiusTopLeft = 4, CornerRadiusTopRight = 4, CornerRadiusBottomLeft = 4, CornerRadiusBottomRight = 4,
+    };
 
     public static MarginContainer Margin(int horizontal, int vertical)
     {

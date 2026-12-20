@@ -696,6 +696,29 @@ def roll_cage_1000():
     finish("Warehouse", "roll_cage_1000", w, d)
 
 
+def cold_store(name, node, accent):
+    """Back-of-house refrigerated cabinet with solid doors, for chilled or frozen back stock."""
+    reset_scene()
+    w, d, h = 2.0, 1.0, 2.2
+    r = root(node, w, d, h)
+    b = MeshBuilder("ColdStore")
+    b.box(-w / 2, w / 2, -d / 2 + 0.04, d / 2, 0, 0.12, "M_MetalDark")                      # plinth
+    b.box(-w / 2, w / 2, -d / 2 + 0.04, d / 2, 0.12, h - 0.25, "M_Steel")                   # body
+    b.box(-w / 2, w / 2, -d / 2 + 0.04, d / 2, h - 0.25, h, "M_MetalGrey")                  # compressor housing
+    b.box(-w / 2 + 0.10, w / 2 - 0.10, -d / 2 + 0.02, -d / 2 + 0.04, h - 0.21, h - 0.04, "M_MetalDark")   # grille
+    b.box(-w / 2, w / 2, -d / 2 + 0.01, -d / 2 + 0.04, h - 0.29, h - 0.25, accent)          # colour band
+    for i in range(2):
+        x0 = -w / 2 + 0.04 + i * (w / 2 - 0.02)
+        x1 = x0 + w / 2 - 0.06
+        b.box(x0, x1, -d / 2, -d / 2 + 0.04, 0.16, h - 0.33, "M_MetalWhite")                # door
+        hx = x1 - 0.10 if i == 0 else x0 + 0.06
+        b.box(hx, hx + 0.04, -d / 2 - 0.04, -d / 2, 0.90, 1.35, "M_MetalDark")              # handle
+    b.build(r)
+    collision_box("ColdStore", w, d, h, r)
+    empty("ATTACH_Staff", (0, -d / 2 - 0.5, 0), r)
+    finish("Warehouse", name, w, d)
+
+
 # --------------------------------------------------------------------------------------------
 # Department equipment
 # --------------------------------------------------------------------------------------------
@@ -784,13 +807,9 @@ def produce_display_2000():
     b = MeshBuilder("Display")
     b.box(-w / 2, w / 2, -d / 2 + 0.03, d / 2, 0, 0.45, "M_Wood")
     b.box(-w / 2, w / 2, d / 2 - 0.05, d / 2, 0.45, h, "M_Wood")
-    colours = ("M_ProduceGreen", "M_ProduceRed", "M_ProduceOrange", "M_ProduceYellow")
     for tier, (y0, y1, z) in enumerate(((-0.47, -0.17, 0.50), (-0.17, 0.13, 0.75), (0.13, 0.43, 1.00))):
         b.box(-w / 2, w / 2, y0, y1, 0.45, z, "M_Wood")
         b.box(-w / 2, w / 2, y0, y0 + 0.02, z, z + 0.10, "M_Wood")                         # crate lip
-        for i in range(4):
-            x0 = -w / 2 + 0.03 + i * (w - 0.06) / 4
-            b.box(x0 + 0.01, x0 + (w - 0.06) / 4 - 0.01, y0 + 0.03, y1 - 0.01, z, z + 0.08, colours[(i + tier) % 4])
         empty(f"ATTACH_Shelf_{tier}", (0, (y0 + y1) / 2, z), r)
     b.box(-w / 2, w / 2, d / 2 - 0.07, d / 2 - 0.05, 1.12, h, "M_AccentGreen")             # header
     b.build(r)
@@ -811,9 +830,6 @@ def bakery_display_1000():
     for i, z in enumerate((0.55, 0.90, 1.25)):
         y0 = -d / 2 + 0.10 + i * 0.12
         b.box(-w / 2 + 0.04, w / 2 - 0.04, y0, d / 2 - 0.05, z - 0.03, z, "M_Wood")
-        for k in range(3):
-            x0 = -0.40 + k * 0.28
-            b.box(x0, x0 + 0.22, y0 + 0.06, y0 + 0.20, z, z + 0.10, "M_Bread")
         empty(f"ATTACH_Shelf_{i}", (0, (y0 + d / 2) / 2, z), r)
     b.box(-w / 2, w / 2, d / 2 - 0.08, d / 2 - 0.05, 1.50, h, "M_AccentOrange")
     b.build(r)
@@ -1075,6 +1091,8 @@ def main():
     industrial_shelving_1000()
     pallet_1000()
     roll_cage_1000()
+    cold_store("cold_store_2000", "SM_Warehouse_ColdStore_2000", "M_AccentBlue")
+    cold_store("freezer_store_2000", "SM_Warehouse_FreezerStore_2000", "M_Ice")
     bakery_oven_1000()
     bakery_mixer_1000()
     prep_table_2000()
