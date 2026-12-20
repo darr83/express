@@ -1,0 +1,22 @@
+{
+  // Floor and wall finishes. Colours are placeholders until textured materials arrive.
+  // Costs are in pence and are recorded now, to be charged once the finance system exists.
+  "floors": [
+    { "id": "vinyl_light",   "displayName": "Light vinyl",        "color": "#d8d4c8", "costPencePerTile": 2200 },
+    { "id": "vinyl_grey",    "displayName": "Grey vinyl",         "color": "#a9adb0", "costPencePerTile": 2200 },
+    { "id": "tile_white",    "displayName": "White tile",         "color": "#eceff1", "costPencePerTile": 3800 },
+    { "id": "tile_terracotta","displayName": "Terracotta tile",   "color": "#b8694a", "costPencePerTile": 3800 },
+    { "id": "wood_oak",      "displayName": "Oak-effect floor",   "color": "#b08a5a", "costPencePerTile": 4500 },
+    { "id": "concrete",      "displayName": "Sealed concrete",    "color": "#8b8e90", "costPencePerTile": 1200 },
+    { "id": "paving",        "displayName": "Paving",             "color": "#bdb6a7", "outdoor": true, "costPencePerTile": 1800 },
+    { "id": "tarmac",        "displayName": "Tarmac",             "color": "#3b3d41", "outdoor": true, "costPencePerTile": 1500 }
+  ],
+  "walls": [
+    { "id": "plaster_white", "displayName": "White plaster",      "color": "#efece4", "costPencePerSegment": 6000 },
+    { "id": "plaster_cream", "displayName": "Cream plaster",      "color": "#e6d9b8", "costPencePerSegment": 6000 },
+    { "id": "brick_red",     "displayName": "Red brick",          "color": "#9a4b36", "costPencePerSegment": 9500 },
+    { "id": "brick_buff",    "displayName": "Buff brick",         "color": "#c9a877", "costPencePerSegment": 9500 },
+    { "id": "cladding_grey", "displayName": "Grey cladding",      "color": "#8f989f", "costPencePerSegment": 8000 },
+    { "id": "blockwork",     "displayName": "Painted blockwork",  "color": "#b9bab3", "costPencePerSegment": 4500 }
+  ]
+}

@@ -1,0 +1,19 @@
+[gd_resource type="Resource" script_class="EquipmentDefinition" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://Scripts/Assets/EquipmentDefinition.cs" id="1_script"]
+[ext_resource type="PackedScene" path="res://Scenes/Fixtures/Shelving/gondola_end_1000.tscn" id="2_scene"]
+
+[resource]
+script = ExtResource("1_script")
+Id = "gondola_end_1000"
+DisplayName = "End-of-aisle display 1 m"
+Category = 3
+SortOrder = 30
+Scene = ExtResource("2_scene")
+FootprintCells = Vector2i(4, 2)
+HeightM = 1.9
+ClearanceCells = 4
+BackClearanceCells = 0
+RequiresFloor = true
+Temperature = 0
+CostPence = 16000
