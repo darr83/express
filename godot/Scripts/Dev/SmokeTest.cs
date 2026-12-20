@@ -179,6 +179,7 @@ public partial class SmokeTest : Node
         b = game.Sim.Building;
 
         await ProductChecks();
+        await StaffChecks();
         await CustomerChecks();
 
         // --- views ---
@@ -213,6 +214,7 @@ public partial class SmokeTest : Node
         Check(ShelfTotal(game.Sim) > 0 && game.Sim.Finance.Balance < game.Sim.Settings.StartingMoneyPence, "stock and money survived the plot expansion");
         game.Sim.Stock.SetRetailPrice(0, game.Sim.Stock.RetailPrice(0) + 7);
         int shelfTotal = ShelfTotal(game.Sim), day = game.Sim.Clock.Day;
+        int team = game.Sim.Staff.Employees.Count;
         long balance = game.Sim.Finance.Balance, price0 = game.Sim.Stock.RetailPrice(0);
         string slotPath = Persistence.SaveSlotService.PathOf(Persistence.SaveSlotService.SlotCount);
         byte[]? previous = System.IO.File.Exists(slotPath) ? System.IO.File.ReadAllBytes(slotPath) : null;
@@ -233,6 +235,7 @@ public partial class SmokeTest : Node
             Check(ShelfTotal(game.Sim) == shelfTotal && shelfTotal > 0, $"the stock on the shelves was restored ({ShelfTotal(game.Sim)} of {shelfTotal} units)");
             Check(game.Sim.Finance.Balance == balance && game.Sim.Clock.Day == day, "money and the date were restored");
             Check(game.Sim.Stock.RetailPrice(0) == price0, "a changed price was restored");
+            Check(game.Sim.Staff.Employees.Count == team && team > 0, $"the team of {team} was restored");
             await Frames(3);
             Check(DrawnTotal(game.Sim) > 0, "the loaded stock is drawn on the shelves");
             await Frames(4);
@@ -328,6 +331,28 @@ public partial class SmokeTest : Node
         await ClickButton("Close");
         _main.UI.CustomerCard.Close();
 
+        // Staff at work, seen on the shop floor and on the staff screen.
+        int drawn = 0, cashiersAtTills = 0;
+        foreach (Core.Staff.Employee e in sim.Staff.Employees)
+        {
+            if (Views.StaffView.IsOnPremises(e)) drawn++;
+            if (e.Role == Core.Staff.StaffRole.Cashier && e.AtPost) cashiersAtTills++;
+        }
+
+        int staffedOpen = 0;
+        foreach (Core.Customers.CheckoutLane lane in customers.Lanes.Values)
+            if (lane.Def.Checkout != CheckoutKind.SelfService && lane.IsOpen) staffedOpen++;
+        Check(drawn >= 4 && _main.Staff.DrawnCount == drawn, $"{drawn} staff are in the store and {_main.Staff.DrawnCount} are drawn");
+        Check(cashiersAtTills >= 1 && staffedOpen == cashiersAtTills, $"{cashiersAtTills} cashiers are at their tills and {staffedOpen} staffed tills are open");
+        Check(sim.Staff.StackedUnitsToday > 0, $"shelf stackers have put {sim.Staff.StackedUnitsToday} units on the shelves this morning");
+        long wages = sim.Finance.Today.Expense[(int)Core.Economy.LedgerCategory.Wages];
+        Check(wages > 0, $"wages paid so far today: {Core.Economy.Finance.Format(wages)}");
+        if (_screenshotDir is not null) await Screenshot("10_staff");
+        await ClickButton("Staff");
+        await Frames(30);
+        if (_screenshotDir is not null) await Screenshot("10_staff_screen");
+        await ClickButton("Close");
+
         // The rest of the morning, then the books must balance.
         sim.AdvanceMinutes(180);
         var ledger = sim.Finance.Today;
@@ -335,6 +360,43 @@ public partial class SmokeTest : Node
         Check(customers.Today.Entered == customers.Today.Departed + customers.Customers.Count, "everyone who came in has left or is still inside");
         Check(customers.Thoughts.Count > 0, "customers have had something to say");
         await Frames(3);
+    }
+
+    /// <summary>Milestone 5: hire a team; without cashiers the staffed tills stay shut.</summary>
+    private async Task StaffChecks()
+    {
+        Simulation sim = GameRoot.Instance.Sim;
+        var staff = sim.Staff;
+        Check(staff.Employees.Count == 0 && staff.Applicants.Count >= 8, $"nobody works here yet and {staff.Applicants.Count} people have applied");
+        foreach (Core.Customers.CheckoutLane lane in sim.Customers.Lanes.Values)
+            if (lane.Def.Checkout != CheckoutKind.SelfService) Check(!lane.IsOpen, "a staffed till is shut with no cashier");
+
+        await ClickButton("Staff");
+        await Frames(3);
+        Check(_main.UI.Staff.Visible, "the Staff button opens the staff screen");
+        Core.Staff.Applicant? first = null;
+        foreach (Core.Staff.Applicant a in staff.Applicants)
+            if (a.Role == Core.Staff.StaffRole.Cashier) { first = a; break; }
+        Check(first is not null, "a cashier has applied");
+        if (first is not null)
+        {
+            _main.UI.Staff.SelectApplicant(first.Id);
+            await Frames(2);
+            await ClickButton("Hire");
+            await Frames(2);
+            Check(staff.Find(first.Id) is { Role: Core.Staff.StaffRole.Cashier }, "the Hire button took the cashier on");
+            staff.SetShift(first.Id, "open");
+        }
+
+        Check(_main.UI.Staff.HireFirst(Core.Staff.StaffRole.Cashier, "open") != 0, "hired a second cashier");
+        Check(_main.UI.Staff.HireFirst(Core.Staff.StaffRole.ShelfStacker, "open") != 0, "hired a shelf stacker");
+        Check(_main.UI.Staff.HireFirst(Core.Staff.StaffRole.ShelfStacker, "early") != 0, "hired a second shelf stacker");
+        Check(_main.UI.Staff.HireFirst(Core.Staff.StaffRole.Cleaner, "long") != 0, "hired a cleaner");
+        Check(_main.UI.Staff.HireFirst(Core.Staff.StaffRole.Manager, "long") != 0, "hired a manager");
+        Check(staff.Employees.Count == 6 && staff.DailyWageBill > 0, $"six people on the team; a day of wages is about {Core.Economy.Finance.Format(staff.DailyWageBill)}");
+        await Frames(3);
+        await ClickButton("Close");
+        Check(!_main.UI.Staff.Visible, "the staff screen closes");
     }
 
     /// <summary>Milestone 3: the catalogue, planning shelves, ordering, restocking, prices and the clock.</summary>
@@ -371,11 +433,11 @@ public partial class SmokeTest : Node
             long before = sim.Finance.Balance;
             await ClickButton("Order stock");
             Check(sim.Finance.Balance < before, "Order stock bought cases and took the money");
-            await ClickButton("Restock");
+            sim.Stock.RestockAll();
             await Frames(2);
             int onShelf = 0;
             foreach (int p in sim.Stock.ProductsOn(planned)) onShelf += sim.Stock.ShelfUnits(p);
-            Check(onShelf > 0 && _main.Products.DrawnBoxes(planned) > 0, $"Restock put {onShelf} units on the gondola and they are drawn");
+            Check(onShelf > 0 && _main.Products.DrawnBoxes(planned) > 0, $"{onShelf} units went on the gondola and they are drawn");
             if (_screenshotDir is not null) await Screenshot("8_shelf_planner");
 
             int productsBefore = 0, productsAfter = 0;

@@ -4,6 +4,7 @@ using System;
 using SupermarketTycoon.Core.Customers;
 using SupermarketTycoon.Core.Definitions;
 using SupermarketTycoon.Core.Navigation;
+using SupermarketTycoon.Core.Staff;
 using SupermarketTycoon.Core.Economy;
 using SupermarketTycoon.Core.Stock;
 using SupermarketTycoon.Core.Time;
@@ -54,6 +55,7 @@ public sealed class Simulation
         Stock = new StoreStock(building, registry.Products, Clock, Finance);
         Nav = new NavGrid(building);
         Customers = new CustomerSystem(building, Nav, Stock, Finance, Clock, Settings.Seed);
+        Staff = new StaffSystem(building, Nav, Stock, Finance, Clock, Customers, Settings.Seed);
         Clock.DayStarted += OnDayStarted;
     }
 
@@ -72,6 +74,7 @@ public sealed class Simulation
         Finance = previous.Finance;
         Stock = new StoreStock(building, Registry.Products, Clock, Finance);
         previous.Customers.ClearCustomers(returnBaskets: true);
+        previous.Staff.ClearFloor();
         Stock.AdoptState(previous.Stock);
         Nav = new NavGrid(building);
         Customers = new CustomerSystem(building, Nav, Stock, Finance, Clock, Settings.Seed + Clock.Day + 1)
@@ -82,7 +85,10 @@ public sealed class Simulation
             ClosesAt = previous.Customers.ClosesAt,
             SundayOpensAt = previous.Customers.SundayOpensAt,
             SundayClosesAt = previous.Customers.SundayClosesAt,
+            Cleanliness = previous.Customers.Cleanliness,
         };
+        Staff = new StaffSystem(building, Nav, Stock, Finance, Clock, Customers, Settings.Seed + Clock.Day + 1);
+        Staff.AdoptTeam(previous.Staff);
         Clock.DayStarted += OnDayStarted;
     }
 
@@ -92,6 +98,7 @@ public sealed class Simulation
     public StoreStock Stock { get; }
     public NavGrid Nav { get; }
     public CustomerSystem Customers { get; }
+    public StaffSystem Staff { get; }
 
     /// <summary>
     /// Advances the whole simulation by a slice of real time, scaled by the game speed. Called once per
@@ -113,6 +120,7 @@ public sealed class Simulation
             double slice = Math.Min(step, minutes);
             minutes -= slice;
             Clock.AdvanceMinutes(slice);
+            Staff.Update(slice);
             Customers.Update(slice);
         }
     }
@@ -121,6 +129,7 @@ public sealed class Simulation
     {
         Finance.StartDay(day);
         Customers.StartDay();
+        Staff.StartDay();
         Stock.RemoveExpired(day);
     }
 

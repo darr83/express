@@ -18,7 +18,7 @@ public class CustomerTests
     /// A 20 x 14 m shop in the middle of a 30 x 24 m plot, with one door in the front wall, one stocked
     /// gondola and chiller, back-stock storage and a checkout.
     /// </summary>
-    private static (Simulation Sim, int Gondola, int Chiller, int Till) Shop(int till = TestWorld.Till, bool door = true, bool stock = true, bool organic = false)
+    internal static (Simulation Sim, int Gondola, int Chiller, int Till) Shop(int till = TestWorld.Till, bool door = true, bool stock = true, bool organic = false)
     {
         Simulation sim = TestWorld.Sim(30, 24);
         ConstructionSystem c = sim.Construction;
@@ -52,7 +52,7 @@ public class CustomerTests
         return (sim, gondola.ObjectId, chiller.ObjectId, checkout.ObjectId);
     }
 
-    private static int UnitsInStore(Simulation sim)
+    internal static int UnitsInStore(Simulation sim)
     {
         int n = 0;
         for (int i = 0; i < sim.Registry.Products.Count; i++) n += sim.Stock.ShelfUnits(i) + sim.Stock.WarehouseUnits(i);

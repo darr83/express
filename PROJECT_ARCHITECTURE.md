@@ -617,7 +617,7 @@ The Core library cannot see Godot `Resource`s, so at startup the bridge converts
 
 ---
 
-## 12. What exists today (Milestones 1 to 4)
+## 12. What exists today (Milestones 1 to 5)
 
 ### Core library (`src/SupermarketTycoon.Core`, no Godot reference)
 
@@ -638,6 +638,8 @@ The Core library cannot see Godot `Resource`s, so at startup the bridge converts
 | `LotList`, `StockLot` | `Stock/StockLots.cs` | Quantities with use-by days, first in first out. |
 | `NavGrid`, `NavCell`, `FlowField` | `Navigation/NavGrid.cs` | The 0.5 m walking grid derived from the building, and cached shortest-path fields to any square. |
 | `CustomerSystem`, `Customer`, `CheckoutLane`, `CustomerStats` | `Customers/CustomerSystem.cs` | Arrivals, shopping lists, product choice, walking, queues, payment, reputation. |
+| `StaffSystem`, `Employee`, `Applicant`, `RoleInfo`, `ShiftPattern`, `StackerJob` | `Staff/StaffSystem.cs` | Recruitment, shifts, breaks, sickness, wages, morale; cashiers open staffed lanes, stackers carry stock, cleaners keep the store clean. |
+| `NavWalk` | `Navigation/NavGrid.cs` | The one walking step shared by customers and staff. |
 | `CustomerProfile`, `PersonNames` | `Customers/CustomerProfiles.cs` | The nine shopper types and invented names. |
 | `SaveSystem`, `SaveMeta`, `LoadResult` | `Persistence/SaveSystem.cs` | Versioned gzip-JSON saves; content matched by id; missing content dropped with warnings. |
 
@@ -653,6 +655,8 @@ The Core library cannot see Godot `Resource`s, so at startup the bridge converts
 | `GroundView`, `FloorView`, `WallView`, `WallGeometry`, `ObjectView` | `Views` | Draw the plot, floors, walls and doors (with cutaway), and equipment. Listen to `BuildingModel` events. |
 | `BuildController`, `BuildTool`, `SelectTool`, `FloorTool`, `WallTool`, `OpeningTool`, `ObjectTool`, `PasteTool`, `ExpandPlotTool`, `ObjectGroup`, `PreviewLayer` | `Build` | Tool state machine, the seven tools, the clipboard, and all placement previews (pooled ghosts, so a whole group can be previewed). |
 | `CustomerView` | `Views` | Draws all customers with three MultiMeshes (bodies, heads, baskets); picks a customer under the mouse. |
+| `StaffView` | `Views` | Draws staff on the premises in uniform colours with MultiMeshes; a loaded stacker carries a box. |
+| `StaffWindow` | `UI` | The staff screen: team, shifts, pay, training, dismissal, applicants and hiring. |
 | `CustomersWindow`, `CustomerCard` | `UI` | The customers screen and the card shown when a customer is clicked. |
 | `ProductView` | `Views` | Draws shelf stock: one MultiMesh per stocked fixture, attached to the fixture's model, one box per stack of units. |
 | `UIRoot`, `BuildMenu`, `SaveLoadDialog`, `ProductsWindow`, `FixturePanel` | `UI` | Top bar with clock, speed and money; data-driven build menu; hint bar; save/load window; products screen; shelf planner. |
@@ -732,3 +736,12 @@ Gzip-compressed JSON: `formatVersion`, `meta` (name, time, counts) and `building
 
 * `dotnet test src/SupermarketTycoon.Core.Tests`: 69 unit tests on the Core library.
 * `godot --path godot -- --smoke-test [--screenshots=<folder>]`: runs the real game, drives it with mouse and keyboard events and through the tools, saves, reloads, and exits 0 or 1.
+
+### Staff (Milestone 5)
+
+* `Simulation.AdvanceMinutes` steps the clock, then `StaffSystem.Update`, then `CustomerSystem.Update`, in slices of at most 0.1 game minutes.
+* A `CheckoutLane` that is `Staffed` is open only while `StaffSystem` has a cashier `AtPost` on it. The staff system sets `IsOpen`, `Closing` and `SpeedFactor`; the customer system only reads them, and reroutes a queue whose lane has shut.
+* A stacker's job is claimed per fixture side (`_claimed`), so two stackers never fill the same shelf. Stock is moved with `StoreStock.TakeFromWarehouse` and `PutOnShelf`, which keep use-by dates; while it is carried it belongs to the `StackerJob` and is counted by `StaffSystem.CarriedUnits`, so every unit is always accounted for.
+* Wages accrue in fractions of a penny per update and are posted to `LedgerCategory.Wages` in whole pence.
+* Cleanliness (0 to 100) lives on `CustomerSystem` because customers both cause and feel it; cleaners raise it through `Clean`.
+* Saves gain `staff` (employees with shift, days off, wage, skill, morale) and `cleanliness` in the `game` section. Positions are not saved: on loading, anyone whose shift is running walks in again.

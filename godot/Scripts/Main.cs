@@ -27,6 +27,7 @@ public partial class Main : Node3D
     public ZoneView Zones { get; private set; } = null!;
     public ProductView Products { get; private set; } = null!;
     public CustomerView Customers { get; private set; } = null!;
+    public StaffView Staff { get; private set; } = null!;
     public ThumbnailRenderer Thumbnails { get; private set; } = null!;
     public PreviewLayer Preview { get; private set; } = null!;
     public BuildController Build { get; private set; } = null!;
@@ -58,6 +59,7 @@ public partial class Main : Node3D
         Zones = new ZoneView { Name = "Zones" };
         Products = new ProductView { Name = "Products" };
         Customers = new CustomerView { Name = "Customers" };
+        Staff = new StaffView { Name = "Staff" };
         Thumbnails = new ThumbnailRenderer { Name = "Thumbnails" };
         Preview = new PreviewLayer { Name = "Preview" };
         Build = new BuildController { Name = "BuildController" };
@@ -70,6 +72,7 @@ public partial class Main : Node3D
         AddChild(Zones);
         AddChild(Products);
         AddChild(Customers);
+        AddChild(Staff);
         AddChild(Thumbnails);
         AddChild(Preview);
         AddChild(Build);
@@ -96,6 +99,7 @@ public partial class Main : Node3D
         Zones.Bind(sim, CameraRig);
         Products.Bind(sim, game.Assets, Objects);
         Customers.Bind(sim);
+        Staff.Bind(sim);
         Build.Bind(sim);
         CameraRig.FramePlot(sim.Building.WidthTiles, sim.Building.DepthTiles);
         UI.BindSimulation(sim);

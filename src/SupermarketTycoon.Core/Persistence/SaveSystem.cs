@@ -73,6 +73,8 @@ public static class SaveSystem
         public double Reputation { get; set; } = 50;
         public long Served { get; set; }
         public int[]? Hours { get; set; }
+        public double Cleanliness { get; set; } = 100;
+        public List<EmployeeDto> Staff { get; set; } = new();
         public List<LedgerDto> Ledger { get; set; } = new();
 
         /// <summary>Retail prices that differ from the recommended price, by product id.</summary>
@@ -80,6 +82,24 @@ public static class SaveSystem
 
         public List<LotDto> Warehouse { get; set; } = new();
         public List<FixtureDto> Fixtures { get; set; } = new();
+    }
+
+    private sealed class EmployeeDto
+    {
+        public int Id { get; set; }
+        public string Name { get; set; } = "";
+        public string Role { get; set; } = "";
+        public double Skill { get; set; }
+        public double Reliability { get; set; }
+        public double Morale { get; set; }
+        public int Wage { get; set; }
+        public string Shift { get; set; } = "early";
+        public int Off1 { get; set; }
+        public int Off2 { get; set; }
+        public double Hours { get; set; }
+        public long Paid { get; set; }
+        public int Hired { get; set; }
+        public int Training { get; set; } = -1;
     }
 
     private sealed class LedgerDto
@@ -299,6 +319,21 @@ public static class SaveSystem
             Hours = new[] { sim.Customers.OpensAt, sim.Customers.ClosesAt, sim.Customers.SundayOpensAt, sim.Customers.SundayClosesAt },
         };
 
+        g.Cleanliness = sim.Customers.Cleanliness;
+        foreach (Staff.Employee e in sim.Staff.Employees)
+        {
+            g.Staff.Add(new EmployeeDto
+            {
+                Id = e.Id, Name = e.Name, Role = e.Role.ToString(), Skill = e.Skill, Reliability = e.Reliability, Morale = e.Morale,
+                Wage = e.WagePence, Shift = e.Shift.Id, Off1 = (int)e.DayOff1, Off2 = (int)e.DayOff2, Hours = e.HoursWorked,
+                Paid = e.WagesPaidPence, Hired = e.HiredOnDay, Training = e.TrainingUntilDay,
+            });
+            // Stock in a stacker's hands goes back to the warehouse in the file.
+            if (e.Job is null) continue;
+            foreach ((int _, int product, Stock.LotList lots) in e.Job.Load)
+                foreach (StockLot lot in lots.Lots) g.Warehouse.Add(new LotDto { P = catalog[product].Id, Q = lot.Qty, E = lot.ExpiryDay });
+        }
+
         // People in the store are not saved, so what is in their baskets goes back into stock in the file.
         foreach (Customers.BasketLine line in sim.Customers.ClearCustomers(returnBaskets: false))
             g.Warehouse.Add(new LotDto { P = catalog[line.Product].Id, Q = line.Qty, E = sim.Clock.Day + Math.Max(1, catalog[line.Product].ShelfLifeDays / 2) });
@@ -359,6 +394,19 @@ public static class SaveSystem
         sim.Stock.RestoreWasted(g.WastedUnits);
         sim.Customers.Reputation = Math.Clamp(g.Reputation, 0, 100);
         sim.Customers.ServedAllTime = g.Served;
+        sim.Customers.Cleanliness = Math.Clamp(g.Cleanliness, 0, 100);
+        foreach (EmployeeDto e in g.Staff)
+        {
+            if (!Enum.TryParse(e.Role, out Staff.StaffRole role))
+            {
+                warnings.Add($"{e.Name} was left out: this version has no job called '{e.Role}'.");
+                continue;
+            }
+
+            sim.Staff.Restore(e.Id, e.Name, role, e.Skill, e.Reliability, e.Morale, e.Wage, e.Shift,
+                (DayOfWeek)Math.Clamp(e.Off1, 0, 6), (DayOfWeek)Math.Clamp(e.Off2, 0, 6), e.Hours, e.Paid, e.Hired, e.Training);
+        }
+
         if (g.Hours is { Length: 4 } h)
         {
             sim.Customers.OpensAt = h[0];

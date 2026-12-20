@@ -54,7 +54,7 @@ Last updated: 20 December 2026 · Current milestone: **4 (Customers) complete; M
 * Temperature rules: chilled food only in chillers, frozen only in freezers, ambient products on shelves or (for drinks and the like) in chillers. The produce and bakery displays only take their own departments. Products too tall or too deep for a shelf are refused with the reason.
 * Warehouse stock: racking, shelving, pallets and roll cages store ambient cases; the new stockroom chiller and stockroom freezer store chilled and frozen cases. Storage is counted in cases and deliveries are refused when it is full.
 * Ordering: buy cases of any product at today's wholesale cost from the Products screen, or "Order stock" for one unit, or "Order to fill all shelves". Stock arrives at once for now.
-* Restocking: "Restock" on a unit or "Restock shelves" in the top bar moves stock from the warehouse to the shelves, oldest first.
+* Restocking moves stock from the warehouse to the shelves, oldest first. Since Milestone 5 this is done by shelf stackers rather than by a button.
 * Shelf life: every delivery carries its use-by day. At midnight anything out of date is thrown away, on shelves and in the warehouse, and its cost is recorded as waste.
 * Prices: every product starts at its recommended price and can be changed on the Products screen, which shows cost, price and margin.
 * Products are drawn on the shelves as packs of the right size and colour, one box per stack, so an emptying shelf looks empty.
@@ -80,9 +80,27 @@ Last updated: 20 December 2026 · Current milestone: **4 (Customers) complete; M
 * Click any customer to see who they are, what they are doing, their list, basket, budget, satisfaction and latest thought.
 * Tests: 69 unit tests, including a full trading day in which every unit and every penny is accounted for; the play-through opens the test store and serves over 200 customers by midday.
 
+**Milestone 5: Staff**
+
+* Staff screen (the Staff button in the top bar): your team with role, shift, days off, wage, skill, morale and what each person is doing now; and today's applicants, three for each job, each with their own skill, reliability and asking wage. A new set of applicants arrives every morning.
+* Four jobs can be hired now: cashier, shelf stacker, cleaner and manager. The other eight roles of the specification are listed with what they will do and open up with the systems they belong to.
+* Shifts: early, day, late, long day, or open to close, and two days off a week, both changeable per person. Staff walk in from the street at the start of their shift and walk out at the end.
+* Cashiers: a belted checkout or counter till only opens when a cashier is standing at it. A better cashier scans faster. When a cashier goes on a break or home, the lane closes to new customers and finishes its queue. Self-service checkouts need nobody.
+* Shelf stackers: find a shelf that is short and has stock in the warehouse, walk to the nearest storage, carry up to 120 units to the shelf and fill it, oldest stock first. The "Restock" buttons are gone: stock only reaches the shelves in somebody's hands.
+* Cleaners: the store gets dirtier with every customer. A cleaner on shift keeps it clean; a dirty store costs satisfaction as customers leave. Cleanliness is shown on the staff screen.
+* Managers: with a manager on shift everybody works 10% faster and morale holds up.
+* Breaks: after four hours of work, a 30 minute unpaid break, taken at a staff room table if there is one.
+* Wages are paid for every minute worked and appear under Wages in the day's ledger. The staff screen shows what a full day costs.
+* Morale rises with fair pay, a manager and a staff room, and falls with low pay and long shifts. Someone whose morale stays very low resigns.
+* Sickness: each morning an unreliable employee may call in sick and miss the day.
+* Pay rise (5%), training (£150, away for a day, returns more skilled) and dismissal, each from the staff screen.
+* Staff are drawn in uniform colours by job, and a stacker carries a box while loaded.
+* The team, their shifts, morale and cleanliness are saved. Stock in a stacker's hands goes back to the warehouse on saving.
+* Tests: 77 unit tests; the play-through hires six people through the staff screen, sees the staffed tills open when the cashiers arrive, the shelves filled by hand and the wages in the ledger.
+
 ## In progress
 
-Nothing. Milestone 5 (Staff) is next.
+Nothing. Milestone 6 (Economy) is next.
 
 ## Outstanding bugs
 
@@ -90,15 +108,17 @@ None known.
 
 ## Known limitations
 
-* Automated testing runs on Linux with a software renderer. Each milestone is play-tested on Windows by Darren; Milestones 2 to 4 have not had that play-test yet.
+* Automated testing runs on Linux with a software renderer. Each milestone is play-tested on Windows by Darren; Milestones 3 to 5 have not had that play-test yet.
 * All models are generated placeholders: correct size and proportions, flat colours, no textures. Hand-modelled art replaces them file by file.
 * Floors and walls are flat colours rather than textured materials.
 * Single-storey only.
 * Multi-select and copy and paste cover equipment only. To copy floors, walls, doors and windows as well, save a blueprint.
 * The blueprint preview shows the outline, walls and equipment but only checks the plot edge and existing equipment; any other clash is reported when you click.
-* Until staff are hired in Milestone 5, every checkout works as if it were staffed and shelves are restocked by pressing Restock.
+* A new store has no staff. Until you hire a cashier only self-service checkouts work, and until you hire a shelf stacker nothing moves from the warehouse to the shelves.
+* Eight staff roles (warehouse, bakery, butcher, fishmonger, deli, security, maintenance, driver) cannot be hired yet; each arrives with its system in Milestones 6 and 7. Holidays and promotions to a higher grade come in Milestone 7.
+* Staff cannot be clicked on the shop floor yet; everything about them is on the staff screen. They are placeholder figures like customers.
 * Customers walk through one another, and several can stand on the same spot at a shelf (they are drawn slightly apart). Proper personal space comes with the performance and polish work.
-* Customers go anywhere a door leads, including the stock room if there are stocked shelves in it. Zones begin to restrict them when staff areas matter in Milestone 5.
+* Customers go anywhere a door leads, including the stock room if there are stocked shelves in it. Zones will restrict them in the polish milestone.
 * Customers who are in the store when you save are not in the save; their baskets go back into stock. Loading starts with an empty shop floor.
 * Customers are plain placeholder figures with no animation, trolleys or baskets beyond a coloured box. Loyalty, complaints, age checks at self-service and scan-as-you-shop come in later milestones.
 * Opening hours are fixed for now. Changing them, and the Sunday trading toggle, come with the calendar in Milestone 7.
@@ -114,7 +134,7 @@ None known.
 * Bakery ovens, counters, checkouts and the staff and customer facilities can be placed but do nothing yet. Each becomes functional in the milestone that needs it.
 * A partition between two indoor rooms is centred on its grid line, so it takes 6 cm from each room.
 * Saves made before the equipment was resized (20 December) lose their equipment on loading, because the item ids changed.
-* The belted checkout has no rear access zone, so a cashier position can be walled in. This is revisited when staff pathfinding arrives in Milestone 5.
+* The belted checkout has no rear access zone, so a cashier position can be walled in. Such a till simply never opens.
 * Rotation is in 90° steps for everything. Finer rotation for decorations comes with the decorations category.
 * Floor and wall meshes are rebuilt whole when changed. This is instant at current plot sizes and will be chunked for hypermarket-scale plots.
 * No Windows export preset yet: the game is run from the Godot editor. When one is added it must include `*.json` in its resource filter.
@@ -122,7 +142,7 @@ None known.
 
 ## Next development milestone
 
-**Milestone 5: Staff.** Hire cashiers, shelf stackers and other roles; staffed tills need a cashier; stackers move stock from the warehouse to the shelves; wages, shifts and breaks.
+**Milestone 6: Economy.** Named suppliers with their own prices, delivery times and reliability; deliveries that arrive on a vehicle and are unloaded; a market whose prices move with events; competitors; loans; and construction that costs money.
 
 ## How to run
 

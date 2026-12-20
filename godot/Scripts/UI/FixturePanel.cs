@@ -82,7 +82,6 @@ public partial class FixturePanel : PanelContainer
         var actions = new HBoxContainer();
         column.AddChild(actions);
         actions.AddChild(UIRoot.MakeButton("Order stock", "Buy just enough cases to fill these shelves", OrderStock));
-        actions.AddChild(UIRoot.MakeButton("Restock", "Fill these shelves from the warehouse", Restock));
         actions.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
         actions.AddChild(UIRoot.MakeButton("Clear shelves", "Take every product off this unit. The stock goes back to the warehouse.", () =>
         {
@@ -299,19 +298,13 @@ public partial class FixturePanel : PanelContainer
         }
 
         int placed = _sim.Stock.AutoFill(_objectId, _fillDepartment.GetSelectedId(), _fillSubgroup.GetSelectedId() - 1);
-        Say(placed > 0 ? $"Planned {placed} products. Order stock, then restock to fill the shelves." : "No empty shelf could take those products", placed == 0);
+        Say(placed > 0 ? $"Planned {placed} products. Order stock and your shelf stackers will fill the shelves." : "No empty shelf could take those products", placed == 0);
     }
 
     private void OrderStock()
     {
         (int cases, long cost, StockError problem) = _sim.Stock.OrderToFill(new List<int>(_sim.Stock.ProductsOn(_objectId)));
         Say(ProductsWindow.Describe(cases, cost, problem), cases == 0 && problem != StockError.None);
-    }
-
-    private void Restock()
-    {
-        int moved = _sim.Stock.RestockFixture(_objectId);
-        Say(moved > 0 ? $"Moved {moved} units from the warehouse to these shelves" : "Nothing to move: the shelves are full or the warehouse has none of these products", moved == 0);
     }
 
     private void Report(StockResult result) => Say(result.Ok ? "" : result.Message, !result.Ok);

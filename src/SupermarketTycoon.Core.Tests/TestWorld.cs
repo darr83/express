@@ -26,7 +26,9 @@ internal static class TestWorld
         r.AddEquipment(new EquipmentDef { Id = "racking", DisplayName = "Racking", Category = BuildCategory.WarehouseEquipment, WidthCells = 8, DepthCells = 4, StorageCases = 10 });
         r.AddEquipment(new EquipmentDef { Id = "cold_store", DisplayName = "Cold store", Category = BuildCategory.WarehouseEquipment, WidthCells = 8, DepthCells = 4, StorageCases = 6, Temperature = TemperatureClass.Chilled });
         r.AddEquipment(new EquipmentDef { Id = "till", DisplayName = "Till", Category = BuildCategory.Checkout, WidthCells = 4, DepthCells = 4, ClearanceCells = 4, Checkout = CheckoutKind.SelfService, ItemsPerMinute = 5f, PaymentMinutes = 0.5f });
-        r.AddEquipment(new EquipmentDef { Id = "slow_till", DisplayName = "Slow till", Category = BuildCategory.Checkout, WidthCells = 4, DepthCells = 4, ClearanceCells = 4, Checkout = CheckoutKind.Staffed, ItemsPerMinute = 0.02f, PaymentMinutes = 30f });
+        r.AddEquipment(new EquipmentDef { Id = "slow_till", DisplayName = "Slow till", Category = BuildCategory.Checkout, WidthCells = 4, DepthCells = 4, ClearanceCells = 4, Checkout = CheckoutKind.SelfService, ItemsPerMinute = 0.02f, PaymentMinutes = 30f });
+        r.AddEquipment(new EquipmentDef { Id = "staffed_till", DisplayName = "Staffed till", Category = BuildCategory.Checkout, WidthCells = 4, DepthCells = 4, ClearanceCells = 4, BackClearanceCells = 4, Checkout = CheckoutKind.Staffed, ItemsPerMinute = 5f, PaymentMinutes = 0.5f });
+        r.AddEquipment(new EquipmentDef { Id = "staff_table", DisplayName = "Staff table", Category = BuildCategory.StaffFacilities, WidthCells = 4, DepthCells = 4, StaffRest = true });
         r.Products.AddDepartmentJson(ProductsJson, "test.json");
         r.Products.AddDepartmentJson(DairyJson, "dairy.json");
         r.AddOpening(new OpeningDef { Id = "door", DisplayName = "Door", Kind = OpeningKind.Door, SpanTiles = 1 });
@@ -63,6 +65,8 @@ internal static class TestWorld
     public const int ColdStore = 6;
     public const int Till = 7;
     public const int SlowTill = 8;
+    public const int StaffedTill = 9;
+    public const int StaffTable = 10;
 
     public const int Shelf = 0;
     public const int Crate = 1;

@@ -106,6 +106,9 @@ public sealed record EquipmentDef
     /// </summary>
     public float MerchandisingBonus { get; init; } = 1f;
 
+    /// <summary>True for somewhere staff can sit down on their break.</summary>
+    public bool StaffRest { get; init; }
+
     public bool IsStockable => Shelves.Count > 0;
 
     /// <summary>Number of separately planned shelves: levels, doubled for double-sided units.</summary>

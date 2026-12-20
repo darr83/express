@@ -241,3 +241,59 @@ public sealed class NavGrid
         return _building.HasWall(edge);
     }
 }
+
+public enum WalkResult
+{
+    Walking,
+    Arrived,
+    Stuck,
+}
+
+/// <summary>Moves one person along a flow field. Shared by customers and staff.</summary>
+public static class NavWalk
+{
+    /// <summary>
+    /// Walks up to <paramref name="metres"/> towards <paramref name="target"/>, updating position and facing.
+    /// The field is fetched again if the map has changed since it was last used.
+    /// </summary>
+    public static WalkResult Step(NavGrid nav, ref float x, ref float z, ref float dirX, ref float dirZ,
+        ref FlowField? field, ref int fieldVersion, NavCell target, double metres)
+    {
+        if (fieldVersion != nav.Version || field is null)
+        {
+            // The store changed under their feet. Work the route out again, and step out of any new obstacle.
+            field = nav.FieldTo(target);
+            fieldVersion = nav.Version;
+            NavCell? free = nav.NearestWalkable(NavCell.At(x, z), 8);
+            if (free is null || field is null) return WalkResult.Stuck;
+            if (free.Value != NavCell.At(x, z)) (x, z) = free.Value.Centre;
+        }
+
+        double remaining = metres;
+        for (int guard = 0; guard < 64 && remaining > 1e-6; guard++)
+        {
+            var here = NavCell.At(x, z);
+            if (!field.Reaches(here)) return WalkResult.Stuck;
+            NavCell next = here == target ? here : nav.NextStep(field, here);
+            if (next == here && here != target) return WalkResult.Stuck;
+            (float gx, float gz) = next.Centre;
+            float dx = gx - x, dz = gz - z;
+            float distance = MathF.Sqrt(dx * dx + dz * dz);
+            if (distance < 1e-4f)
+            {
+                if (here == target) return WalkResult.Arrived;
+                continue;
+            }
+
+            dirX = dx / distance;
+            dirZ = dz / distance;
+            float move = (float)Math.Min(remaining, distance);
+            x += dirX * move;
+            z += dirZ * move;
+            remaining -= move;
+            if (here == target && move >= distance - 1e-4f) return WalkResult.Arrived;
+        }
+
+        return WalkResult.Walking;
+    }
+}
