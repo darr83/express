@@ -1,0 +1,19 @@
+# Godot
+godot/.godot/
+godot/android/
+*.translation
+
+# .NET
+bin/
+obj/
+*.user
+.vs/
+.idea/
+*.DotSettings.user
+
+# Blender backups
+*.blend1
+*.blend2
+
+# Local output
+screenshots/
