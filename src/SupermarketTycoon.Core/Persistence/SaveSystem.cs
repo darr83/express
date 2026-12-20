@@ -70,6 +70,9 @@ public static class SaveSystem
         public long StartingMoney { get; set; }
         public bool UnlimitedMoney { get; set; }
         public long WastedUnits { get; set; }
+        public double Reputation { get; set; } = 50;
+        public long Served { get; set; }
+        public int[]? Hours { get; set; }
         public List<LedgerDto> Ledger { get; set; } = new();
 
         /// <summary>Retail prices that differ from the recommended price, by product id.</summary>
@@ -291,7 +294,14 @@ public static class SaveSystem
             StartingMoney = sim.Settings.StartingMoneyPence,
             UnlimitedMoney = sim.Finance.UnlimitedMoney,
             WastedUnits = sim.Stock.WastedUnits,
+            Reputation = sim.Customers.Reputation,
+            Served = sim.Customers.ServedAllTime,
+            Hours = new[] { sim.Customers.OpensAt, sim.Customers.ClosesAt, sim.Customers.SundayOpensAt, sim.Customers.SundayClosesAt },
         };
+
+        // People in the store are not saved, so what is in their baskets goes back into stock in the file.
+        foreach (Customers.BasketLine line in sim.Customers.ClearCustomers(returnBaskets: false))
+            g.Warehouse.Add(new LotDto { P = catalog[line.Product].Id, Q = line.Qty, E = sim.Clock.Day + Math.Max(1, catalog[line.Product].ShelfLifeDays / 2) });
         foreach (DayLedger day in sim.Finance.History)
         {
             g.Ledger.Add(new LedgerDto
@@ -347,6 +357,15 @@ public static class SaveSystem
         sim.Finance.Restore(g.Balance, history);
         sim.Finance.UnlimitedMoney = g.UnlimitedMoney;
         sim.Stock.RestoreWasted(g.WastedUnits);
+        sim.Customers.Reputation = Math.Clamp(g.Reputation, 0, 100);
+        sim.Customers.ServedAllTime = g.Served;
+        if (g.Hours is { Length: 4 } h)
+        {
+            sim.Customers.OpensAt = h[0];
+            sim.Customers.ClosesAt = h[1];
+            sim.Customers.SundayOpensAt = h[2];
+            sim.Customers.SundayClosesAt = h[3];
+        }
 
         var missing = new HashSet<string>();
         foreach ((string id, long price) in g.Prices)

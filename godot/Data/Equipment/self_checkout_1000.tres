@@ -17,3 +17,6 @@ BackClearanceCells = 0
 RequiresFloor = true
 Temperature = 0
 CostPence = 800000
+Checkout = 2
+ItemsPerMinute = 2.5
+PaymentMinutes = 1.2

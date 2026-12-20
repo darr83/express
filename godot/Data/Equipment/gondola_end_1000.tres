@@ -22,3 +22,4 @@ ShelfDepthsM = PackedFloat32Array(0.39)
 ShelfFrontOffsetsM = PackedFloat32Array(0.065)
 ShelfTopM = 1.6
 ShelfWidthM = 0.94
+MerchandisingBonus = 1.4

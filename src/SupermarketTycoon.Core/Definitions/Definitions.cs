@@ -20,6 +20,17 @@ public enum BuildCategory
     External,
 }
 
+public enum CheckoutKind
+{
+    None,
+
+    /// <summary>A till worked by a cashier.</summary>
+    Staffed,
+
+    /// <summary>Customers scan their own shopping.</summary>
+    SelfService,
+}
+
 public enum TemperatureClass
 {
     Ambient,
@@ -80,6 +91,20 @@ public sealed record EquipmentDef
 
     /// <summary>Wholesale cases of back stock this equipment can store (warehouse racking, cold stores).</summary>
     public int StorageCases { get; init; }
+
+    /// <summary>What kind of checkout this is, if any.</summary>
+    public CheckoutKind Checkout { get; init; } = CheckoutKind.None;
+
+    /// <summary>Items scanned per game minute at this checkout.</summary>
+    public float ItemsPerMinute { get; init; }
+
+    /// <summary>Game minutes taken to pay and pack, on top of scanning.</summary>
+    public float PaymentMinutes { get; init; }
+
+    /// <summary>
+    /// How much more likely products here are to be picked up: above 1 for promotional stands and aisle ends.
+    /// </summary>
+    public float MerchandisingBonus { get; init; } = 1f;
 
     public bool IsStockable => Shelves.Count > 0;
 

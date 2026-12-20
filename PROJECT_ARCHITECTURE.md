@@ -617,7 +617,7 @@ The Core library cannot see Godot `Resource`s, so at startup the bridge converts
 
 ---
 
-## 12. What exists today (Milestones 1 to 3)
+## 12. What exists today (Milestones 1 to 4)
 
 ### Core library (`src/SupermarketTycoon.Core`, no Godot reference)
 
@@ -636,6 +636,9 @@ The Core library cannot see Godot `Resource`s, so at startup the bridge converts
 | `Finance`, `DayLedger`, `LedgerCategory` | `Economy/Finance.cs` | Balance in pence and one ledger per day of income and expense by category. |
 | `StoreStock`, `FixtureStock`, `ShelfFacing`, `StockResult` | `Stock/StoreStock.cs` | The only code that moves stock: shelf plans (facings), capacities from pack and shelf sizes, warehouse storage, ordering, restocking, taking from shelf, expiry, prices. |
 | `LotList`, `StockLot` | `Stock/StockLots.cs` | Quantities with use-by days, first in first out. |
+| `NavGrid`, `NavCell`, `FlowField` | `Navigation/NavGrid.cs` | The 0.5 m walking grid derived from the building, and cached shortest-path fields to any square. |
+| `CustomerSystem`, `Customer`, `CheckoutLane`, `CustomerStats` | `Customers/CustomerSystem.cs` | Arrivals, shopping lists, product choice, walking, queues, payment, reputation. |
+| `CustomerProfile`, `PersonNames` | `Customers/CustomerProfiles.cs` | The nine shopper types and invented names. |
 | `SaveSystem`, `SaveMeta`, `LoadResult` | `Persistence/SaveSystem.cs` | Versioned gzip-JSON saves; content matched by id; missing content dropped with warnings. |
 
 ### Godot project (`godot/Scripts`)
@@ -649,6 +652,8 @@ The Core library cannot see Godot `Resource`s, so at startup the bridge converts
 | `IsometricCameraRig` | `Camera` | Orthographic camera: pan, zoom, 90° rotation, ground picking. |
 | `GroundView`, `FloorView`, `WallView`, `WallGeometry`, `ObjectView` | `Views` | Draw the plot, floors, walls and doors (with cutaway), and equipment. Listen to `BuildingModel` events. |
 | `BuildController`, `BuildTool`, `SelectTool`, `FloorTool`, `WallTool`, `OpeningTool`, `ObjectTool`, `PasteTool`, `ExpandPlotTool`, `ObjectGroup`, `PreviewLayer` | `Build` | Tool state machine, the seven tools, the clipboard, and all placement previews (pooled ghosts, so a whole group can be previewed). |
+| `CustomerView` | `Views` | Draws all customers with three MultiMeshes (bodies, heads, baskets); picks a customer under the mouse. |
+| `CustomersWindow`, `CustomerCard` | `UI` | The customers screen and the card shown when a customer is clicked. |
 | `ProductView` | `Views` | Draws shelf stock: one MultiMesh per stocked fixture, attached to the fixture's model, one box per stack of units. |
 | `UIRoot`, `BuildMenu`, `SaveLoadDialog`, `ProductsWindow`, `FixturePanel` | `UI` | Top bar with clock, speed and money; data-driven build menu; hint bar; save/load window; products screen; shelf planner. |
 | `SaveSlotService` | `Persistence` | Save slot files in `user://saves`, written atomically. |
@@ -699,6 +704,17 @@ A window is an `OpeningDefinition` with `Kind = Window` and no clearance. Its mo
 * `ProductView` only draws; it rebuilds a fixture's boxes when `StoreStock.FixtureChanged` fires for it. Selection overlays skip MultiMesh nodes so packs keep their colours.
 * Save format 3 adds a `game` section: clock, balance, ledger history, changed prices, warehouse lots and each fixture's facings and lots. Files without it load as a new game state on the saved building.
 
+### Customers and walking (Milestone 4)
+
+* `NavGrid` squares are two fine cells on a side. A square is walkable when no equipment stands on it; a step between squares is refused when it crosses a wall or window (doors are open), and a diagonal step needs both ways round the corner to be open. The grid rebuilds lazily after any wall, opening or equipment change and bumps `Version`.
+* `NavGrid.FieldTo(target)` runs Dijkstra once from the target and caches the distances (up to 256 fields). Any number of people share a field: each simply steps to the neighbour with the smallest distance. Customers refetch their field when `Version` changes.
+* `CustomerSystem.Update(minutes)` is called from `Simulation.AdvanceMinutes` in steps of at most 0.1 game minutes. Speeds are metres per game minute; one game minute is one real second at 1×, so people walk at a natural pace on screen.
+* A customer's life: `Enter` (write list, choose products with `Choose`, order the stops nearest-first) → `Shopping`/`Browsing` per stop (`StoreStock.TakeFromShelf`) → `ToCheckout` → `Queueing` → `Paying` (`Finance.Earn(Sales)`) → `Leaving` → `Depart` (reputation).
+* `Choose` weighs each in-stock product of the wanted subgroup: base demand × tier liking × exp(−price sensitivity × how far over RRP) × quality term × `ShelfAppeal` (eye level, bottom shelf, `MerchandisingBonus`).
+* Customers appear at the plot-edge square with the shortest walk to a checkout (`FindStreet`). Equipment definitions gained `Checkout`, `ItemsPerMinute`, `PaymentMinutes` and `MerchandisingBonus`.
+* Randomness comes from one seeded `Random` (`GameSettings.Seed`), so tests are repeatable; the game picks a fresh seed for each new store.
+* Saves store reputation, lifetime customers served and opening hours. People are not saved; `SaveSystem` writes their basket contents as warehouse stock.
+
 ### Data files
 
 * `godot/Data/Products/<department>.json`: department name, storage class, subgroups and products. Regenerate with `python3 tools/generate_products.py`; hand edits to the JSON are also fine as long as ids stay stable.
@@ -714,5 +730,5 @@ Gzip-compressed JSON: `formatVersion`, `meta` (name, time, counts) and `building
 
 ### Testing
 
-* `dotnet test src/SupermarketTycoon.Core.Tests`: 61 unit tests on the Core library.
+* `dotnet test src/SupermarketTycoon.Core.Tests`: 69 unit tests on the Core library.
 * `godot --path godot -- --smoke-test [--screenshots=<folder>]`: runs the real game, drives it with mouse and keyboard events and through the tools, saves, reloads, and exits 0 or 1.

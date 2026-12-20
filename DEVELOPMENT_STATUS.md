@@ -1,6 +1,6 @@
 # Supermarket Tycoon: Development Status
 
-Last updated: 20 December 2026 · Current milestone: **3 (Products) complete; Milestone 4 (Customers) next**
+Last updated: 20 December 2026 · Current milestone: **4 (Customers) complete; Milestone 5 (Staff) next**
 
 ## Completed systems
 
@@ -64,9 +64,25 @@ Last updated: 20 December 2026 · Current milestone: **3 (Products) complete; Mi
 * Save format version 3 adds the clock, money, ledger history, prices, warehouse stock with dates and every shelf's plan and stock. Older saves still load.
 * Tests: 61 unit tests; the play-through plans 40 units, stocks 493 products, uses the planner and Products screen with real clicks, runs the clock, lets food go out of date, and saves and reloads the lot.
 
+**Milestone 4: Customers**
+
+* Customers are individuals. Each has a name, one of nine shopper types (bargain hunter, weekly shopper, convenience, premium, brand-loyal, budget family, impulse buyer, elderly, student), a budget, a shopping list, a walking speed, patience and a satisfaction score.
+* Arrivals follow the time of day and day of the week, the number of different products you have in stock, and your reputation. The store holds one customer per 2.5 m² of indoor floor.
+* Opening hours: 07:00 to 22:00, Sundays 10:00 to 16:00. Nobody arrives when the store is closed, has no checkout, has empty shelves or cannot be reached from the edge of the plot, and the top bar says which.
+* Shopping lists are drawn from the whole catalogue, so things you do not sell are noticed. For each item the customer weighs every in-stock product of that kind by price against the recommended price, quality, brand tier and their own tastes.
+* Merchandising matters: shelves at eye level sell about 30% better and the bottom shelf 20% worse; aisle ends and promotional stands add a further bonus and trigger more impulse buys.
+* Walking: a half-metre walking grid built from the store. Equipment blocks it, walls and windows block it, doors let people through. Routes are shortest paths and are worked out again when you change the building.
+* Customers take real units from the real shelf, so shelves empty as you watch. If the last one goes before they arrive they look for an alternative once.
+* Checkouts: belted lanes, counter tills and self-service checkouts, each with its own scanning speed. Customers pick a checkout by queue length and distance, stand in line, and walk out if the wait beats their patience. Abandoned ambient goods go back to the warehouse; abandoned chilled and frozen goods are written off.
+* Paying adds the basket to the day's takings and to the transaction and item counts.
+* Reputation (0 to 100) follows the satisfaction of customers as they leave and feeds back into arrivals. It is saved.
+* Customers screen: today's visitors, takings, average basket, lost sales by reason (sold out, not sold here, too expensive, could not be reached), satisfaction, each checkout's queue and count, and what customers have been saying.
+* Click any customer to see who they are, what they are doing, their list, basket, budget, satisfaction and latest thought.
+* Tests: 69 unit tests, including a full trading day in which every unit and every penny is accounted for; the play-through opens the test store and serves over 200 customers by midday.
+
 ## In progress
 
-Nothing. Milestone 4 (Customers) is next.
+Nothing. Milestone 5 (Staff) is next.
 
 ## Outstanding bugs
 
@@ -74,15 +90,19 @@ None known.
 
 ## Known limitations
 
-* Automated testing runs on Linux with a software renderer. Each milestone is play-tested on Windows by Darren; Milestones 2 and 3 have not had that play-test yet.
+* Automated testing runs on Linux with a software renderer. Each milestone is play-tested on Windows by Darren; Milestones 2 to 4 have not had that play-test yet.
 * All models are generated placeholders: correct size and proportions, flat colours, no textures. Hand-modelled art replaces them file by file.
 * Floors and walls are flat colours rather than textured materials.
 * Single-storey only.
 * Multi-select and copy and paste cover equipment only. To copy floors, walls, doors and windows as well, save a blueprint.
 * The blueprint preview shows the outline, walls and equipment but only checks the plot edge and existing equipment; any other clash is reported when you click.
+* Until staff are hired in Milestone 5, every checkout works as if it were staffed and shelves are restocked by pressing Restock.
+* Customers walk through one another, and several can stand on the same spot at a shelf (they are drawn slightly apart). Proper personal space comes with the performance and polish work.
+* Customers go anywhere a door leads, including the stock room if there are stocked shelves in it. Zones begin to restrict them when staff areas matter in Milestone 5.
+* Customers who are in the store when you save are not in the save; their baskets go back into stock. Loading starts with an empty shop floor.
+* Customers are plain placeholder figures with no animation, trolleys or baskets beyond a coloured box. Loyalty, complaints, age checks at self-service and scan-as-you-shop come in later milestones.
+* Opening hours are fixed for now. Changing them, and the Sunday trading toggle, come with the calendar in Milestone 7.
 * Deliveries are instant and there is one unnamed wholesaler. Suppliers, delivery times, vehicles and changing wholesale prices arrive in Milestone 6.
-* Restocking is instant and done by the player. Shelf stackers take it over in Milestone 5.
-* Nobody buys anything yet: customers arrive in Milestone 4. Until then the only money movement is buying stock.
 * Construction is still free. Building and equipment costs are charged from Milestone 6.
 * Product packs are plain coloured boxes with placeholder colours. Eye-level and end-of-aisle sales effects, promotions and the pricing analysis screen come with customers and the economy.
 * Moving a shelf unit keeps its stock on it. Deleting one returns the stock to the warehouse even if storage is full.
@@ -102,7 +122,7 @@ None known.
 
 ## Next development milestone
 
-**Milestone 4: Customers.** Customers arrive, walk the store, pick products from the shelves, queue and pay at the checkouts.
+**Milestone 5: Staff.** Hire cashiers, shelf stackers and other roles; staffed tills need a cashier; stackers move stock from the warehouse to the shelves; wages, shifts and breaks.
 
 ## How to run
 

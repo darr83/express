@@ -66,6 +66,19 @@ public partial class EquipmentDefinition : Resource
     /// <summary>Department ids this equipment is limited to. Empty = anything of the right temperature.</summary>
     [Export] public string[] AllowedDepartments { get; set; } = System.Array.Empty<string>();
 
+    /// <summary>Above 1 for promotional stands and aisle ends: products here are picked up more often.</summary>
+    [Export] public float MerchandisingBonus { get; set; } = 1f;
+
+    [ExportGroup("Checkout")]
+
+    [Export] public CheckoutKind Checkout { get; set; } = CheckoutKind.None;
+
+    /// <summary>Items scanned per game minute.</summary>
+    [Export] public float ItemsPerMinute { get; set; }
+
+    /// <summary>Game minutes to pay and pack.</summary>
+    [Export] public float PaymentMinutes { get; set; }
+
     [ExportGroup("Storage")]
 
     /// <summary>Wholesale cases of back stock this equipment stores.</summary>
@@ -108,5 +121,9 @@ public partial class EquipmentDefinition : Resource
         DoubleSided = DoubleSided,
         AllowedDepartments = AllowedDepartments,
         StorageCases = StorageCases,
+        Checkout = Checkout,
+        ItemsPerMinute = ItemsPerMinute,
+        PaymentMinutes = PaymentMinutes,
+        MerchandisingBonus = MerchandisingBonus,
     };
 }

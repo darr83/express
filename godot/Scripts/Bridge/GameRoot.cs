@@ -41,6 +41,8 @@ public partial class GameRoot : Node
     public void NewGame(GameSettings settings)
     {
         StoreName = "My Supermarket";
+        // Every new game plays out differently unless a seed was asked for.
+        if (settings.Seed == new GameSettings().Seed) settings = settings with { Seed = (int)(Time.GetTicksUsec() & 0x7fffffff) };
         Adopt(new Simulation(Assets.Core, settings));
         SimulationReplaced?.Invoke();
     }

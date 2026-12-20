@@ -1,7 +1,9 @@
 using SupermarketTycoon.Core.Building;
 using SupermarketTycoon.Core.Construction;
 using System;
+using SupermarketTycoon.Core.Customers;
 using SupermarketTycoon.Core.Definitions;
+using SupermarketTycoon.Core.Navigation;
 using SupermarketTycoon.Core.Economy;
 using SupermarketTycoon.Core.Stock;
 using SupermarketTycoon.Core.Time;
@@ -22,6 +24,9 @@ public sealed record GameSettings
 
     /// <summary>Sandbox option: build and buy without limit.</summary>
     public bool UnlimitedMoney { get; init; }
+
+    /// <summary>Seed for everything random in the game. The same seed and the same actions give the same game.</summary>
+    public int Seed { get; init; } = 20270104;
 }
 
 /// <summary>
@@ -47,6 +52,8 @@ public sealed class Simulation
         Clock = new GameClock();
         Finance = new Finance(Settings.StartingMoneyPence, Settings.UnlimitedMoney);
         Stock = new StoreStock(building, registry.Products, Clock, Finance);
+        Nav = new NavGrid(building);
+        Customers = new CustomerSystem(building, Nav, Stock, Finance, Clock, Settings.Seed);
         Clock.DayStarted += OnDayStarted;
     }
 
@@ -64,7 +71,18 @@ public sealed class Simulation
         Clock = previous.Clock;
         Finance = previous.Finance;
         Stock = new StoreStock(building, Registry.Products, Clock, Finance);
+        previous.Customers.ClearCustomers(returnBaskets: true);
         Stock.AdoptState(previous.Stock);
+        Nav = new NavGrid(building);
+        Customers = new CustomerSystem(building, Nav, Stock, Finance, Clock, Settings.Seed + Clock.Day + 1)
+        {
+            Reputation = previous.Customers.Reputation,
+            ServedAllTime = previous.Customers.ServedAllTime,
+            OpensAt = previous.Customers.OpensAt,
+            ClosesAt = previous.Customers.ClosesAt,
+            SundayOpensAt = previous.Customers.SundayOpensAt,
+            SundayClosesAt = previous.Customers.SundayClosesAt,
+        };
         Clock.DayStarted += OnDayStarted;
     }
 
@@ -72,6 +90,8 @@ public sealed class Simulation
     public GameClock Clock { get; }
     public Finance Finance { get; }
     public StoreStock Stock { get; }
+    public NavGrid Nav { get; }
+    public CustomerSystem Customers { get; }
 
     /// <summary>
     /// Advances the whole simulation by a slice of real time, scaled by the game speed. Called once per
@@ -87,18 +107,20 @@ public sealed class Simulation
     public void AdvanceMinutes(double minutes)
     {
         // Long jumps are cut into steps so that nothing is skipped over.
-        const double step = 0.5;
+        const double step = 0.1;
         while (minutes > 0)
         {
             double slice = Math.Min(step, minutes);
             minutes -= slice;
             Clock.AdvanceMinutes(slice);
+            Customers.Update(slice);
         }
     }
 
     private void OnDayStarted(int day)
     {
         Finance.StartDay(day);
+        Customers.StartDay();
         Stock.RemoveExpired(day);
     }
 
