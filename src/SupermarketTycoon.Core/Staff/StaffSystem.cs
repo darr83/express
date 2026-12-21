@@ -57,7 +57,7 @@ public sealed record RoleInfo(StaffRole Role, string Name, string Does, int Mark
         new RoleInfo(StaffRole.DeliAssistant, "Deli assistant", "Serves at a deli counter. The counter only sells with an assistant behind it.", 1240, true),
         new RoleInfo(StaffRole.Security, "Security guard", "Stops three shoplifters in four at the door.", 1300, true),
         new RoleInfo(StaffRole.Maintenance, "Maintenance technician", "Mends broken chillers, freezers, tills and ovens, and keeps them from failing so often.", 1500, true),
-        new RoleInfo(StaffRole.Driver, "Delivery driver", "Drives home deliveries.", 1350, false),
+        new RoleInfo(StaffRole.Driver, "Delivery driver", "Picks online orders from the shelves and takes them out on a delivery round. Switch home delivery on in Manage.", 1350, true),
     };
 
     public static RoleInfo Of(StaffRole role) => All[(int)role];
@@ -101,6 +101,9 @@ public sealed class Employee
     internal HaulJob? Haul;
     internal double BakeTimer;
     internal double RepairTimer = -1;
+    internal Operations.OnlineOrder? Order;
+    internal int PickLine;
+    internal double AwayTimer = -1;
     internal int RepairId;
     internal double IdleTime;
     internal int SickRollDay = -1;
@@ -160,7 +163,10 @@ public sealed class Employee
     /// <summary>The job title, with the grade.</summary>
     public string Title => Senior ? "Senior " + RoleInfo.Of(Role).Name.ToLowerInvariant() : RoleInfo.Of(Role).Name;
 
-    public int CarriedUnits => (Job?.Units ?? 0) + (Haul?.Units ?? 0);
+    public int CarriedUnits => (Job?.Units ?? 0) + (Haul?.Units ?? 0) + (Order is { Status: Operations.OnlineOrderStatus.Picking } ? Order.UnitsPicked : 0);
+
+    /// <summary>True while a driver is out on a round and so not in the store.</summary>
+    public bool Away => AwayTimer >= 0;
 
     /// <summary>What they are doing, in plain words.</summary>
     public string Activity { get; internal set; } = "Off duty";
@@ -771,6 +777,105 @@ public sealed class StaffSystem
     public static bool IsBakedInStore(ProductCatalog catalog, ProductDef p) =>
         catalog.Departments[p.Department].Id == "biscuits_bakery" && p.ShelfLifeDays <= 7;
 
+    /// <summary>Home delivery, when the store offers it.</summary>
+    public Operations.HomeDeliverySystem? HomeDelivery { get; set; }
+
+    /// <summary>
+    /// A driver takes the oldest online order, walks the shop picking it from the shelves, carries it out
+    /// to the van at the edge of the plot and is away on the round until it is delivered.
+    /// </summary>
+    private void WorkDeliveries(Employee e, double minutes)
+    {
+        Operations.HomeDeliverySystem? home = HomeDelivery;
+        if (e.Away)
+        {
+            e.Activity = $"Out delivering order {e.Order!.Id}";
+            e.AwayTimer -= minutes;
+            if (e.AwayTimer > 0) return;
+            home?.Complete(e.Order);
+            e.Order = null;
+            e.AwayTimer = -1;
+            return;
+        }
+
+        if (home is null || !home.Enabled)
+        {
+            e.Activity = "Home delivery is switched off";
+            Wander(e, minutes);
+            return;
+        }
+
+        if (e.Order is null)
+        {
+            e.Order = home.TakeNext(e.Id);
+            e.PickLine = 0;
+            if (e.Order is null)
+            {
+                e.Activity = "Waiting for online orders";
+                Wander(e, minutes);
+                return;
+            }
+        }
+
+        Operations.OnlineOrder order = e.Order;
+        if (e.PickLine < order.Lines.Count)
+        {
+            (int product, int qty) = order.Lines[e.PickLine];
+            (int objectId, int shelf, NavCell cell)? at = FindOnShelf(e, product);
+            if (at is null)
+            {
+                e.PickLine++;
+                return;
+            }
+
+            e.Activity = $"Picking order {order.Id}: {_stock.Catalog[product].DisplayName}";
+            WalkResult r = Walk(e, at.Value.cell, minutes);
+            if (r == WalkResult.Walking) return;
+            if (r == WalkResult.Arrived)
+            {
+                FaceObject(e, at.Value.objectId);
+                home.AddPicked(order, product, _stock.TakeFromShelf(at.Value.objectId, at.Value.shelf, product, qty));
+            }
+
+            e.PickLine++;
+            return;
+        }
+
+        if (order.Picked.Count == 0)
+        {
+            home.Dispatch(order);   // nothing on it was in stock: the order is missed
+            e.Order = null;
+            return;
+        }
+
+        e.Activity = $"Taking order {order.Id} out to the van";
+        NavCell? street = _customers.StreetCell;
+        if (street is not null && Walk(e, street.Value, minutes) == WalkResult.Walking) return;
+        home.Dispatch(order);
+        e.AwayTimer = Operations.HomeDeliverySystem.RoundMinutes;
+    }
+
+    /// <summary>A shelf holding the product that the employee can walk to.</summary>
+    private (int ObjectId, int Shelf, NavCell Cell)? FindOnShelf(Employee e, int product)
+    {
+        var here = NavCell.At(e.X, e.Z);
+        foreach (FixtureStock fixture in _stock.Fixtures.Values)
+        {
+            if (!_building.Objects.TryGetValue(fixture.ObjectId, out PlacedObject? o)) continue;
+            EquipmentDef def = _building.DefOf(o);
+            for (int shelf = 0; shelf < fixture.Shelves.Length; shelf++)
+            {
+                ShelfFacing? facing = fixture.Shelves[shelf].Find(f => f.Product == product);
+                if (facing is null || facing.Stock.Total == 0) continue;
+                (ShelfLevelDef _, bool back) = StoreStock.ShelfOf(def, shelf);
+                NavCell? cell = _customers.AccessCell(fixture.ObjectId, back);
+                if (CanWalk(here, cell)) return (fixture.ObjectId, shelf, cell!.Value);
+            }
+        }
+
+        return null;
+    }
+
     /// <summary>The technician goes to whatever has been broken longest and mends it.</summary>
     private void WorkRepairs(Employee e, double minutes)
     {
@@ -950,6 +1055,9 @@ public sealed class StaffSystem
             case StaffRole.Maintenance:
                 WorkRepairs(e, minutes);
                 break;
+            case StaffRole.Driver:
+                WorkDeliveries(e, minutes);
+                break;
             case StaffRole.WarehouseAssistant:
                 if (!WorkGoodsIn(e, minutes))
                 {
@@ -1002,6 +1110,15 @@ public sealed class StaffSystem
             mine.TechnicianId = 0;
         e.RepairId = 0;
         e.RepairTimer = -1;
+        if (e.Order is not null)
+        {
+            // A round already under way is finished; an order still being picked goes back on the shelf.
+            if (e.Away) HomeDelivery?.Complete(e.Order);
+            else HomeDelivery?.PutBack(e.Order);
+            e.Order = null;
+            e.AwayTimer = -1;
+        }
+
         if (e.Job is not null)
         {
             foreach ((int _, int product, LotList lots) in e.Job.Load)

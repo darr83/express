@@ -182,6 +182,7 @@ public partial class SmokeTest : Node
         await StaffChecks();
         await CustomerChecks();
         await EconomyChecks();
+        await PolishChecks();
         await AdvancedChecks();
 
         // --- views ---
@@ -254,7 +255,7 @@ public partial class SmokeTest : Node
                 $"the loan, {deliveries} deliveries and the chosen suppliers were restored");
             Check(game.Sim.Stock.PromotionCount == offers && offers > 0 && game.Sim.Marketing.LoyaltyScheme && game.Sim.Marketing.Members == members &&
                   game.Sim.Marketing.Campaigns.Count == campaigns && game.Sim.Research.Completed.Count == researched && game.Sim.Maintenance.Broken.Count == brokenNow &&
-                  !game.Sim.Shoplifting,
+                  !game.Sim.Shoplifting && game.Sim.HomeDelivery.Enabled && game.Sim.HomeDelivery.DeliveredEver >= 1,
                 $"{offers} offers, {members} card holders, {campaigns} campaigns, {researched} finished research projects and the sandbox rules were restored");
             await Frames(3);
             Check(DrawnTotal(game.Sim) > 0, "the loaded stock is drawn on the shelves");
@@ -459,6 +460,77 @@ public partial class SmokeTest : Node
         Check(market.Competitors.Count == 5 && market.MarketShare > 0.02 && market.MarketShare < 0.8, $"five competitors; the store has {market.MarketShare * 100:0}% of local shoppers");
         Check(market.StartEvent("dairy_shortage", sim.Clock.Day) && _main.UI.ToastText.Contains("Dairy"), "a dairy shortage is announced");
         await Frames(3);
+    }
+
+    /// <summary>Milestone 8: the new store settings, sound, staff-only zones and a home delivery from order to doorstep.</summary>
+    private async Task PolishChecks()
+    {
+        GameRoot game = GameRoot.Instance;
+        Simulation sim = game.Sim;
+
+        Check(_main.Sound.Played > 0, $"{_main.Sound.Played} sounds have played so far");
+
+        // The new store window, looked at and then closed without starting again.
+        _main.UI.NewGame.Open();
+        await Frames(3);
+        Check(_main.UI.NewGame.Visible && !_main.Build.InputEnabled, "the new store window opens and blocks the tools");
+        _main.UI.NewGame.Choose(money: 4, plot: 3, unlimited: false, freeBuild: true, instant: true);
+        GameSettings chosen = _main.UI.NewGame.Chosen;
+        Check(chosen is { StartingMoneyPence: 1_000_000_00, PlotWidthTiles: 104, PlotDepthTiles: 72, FreeConstruction: true, InstantDeliveries: true, UnlimitedMoney: false, Shoplifting: true },
+            "its choices become the settings of the new game");
+        await Frames(3);
+        if (_screenshotDir is not null) await Screenshot("13_new_store");
+        await ClickButton("Back to my store");
+        Check(!_main.UI.NewGame.Visible && _main.Build.InputEnabled && game.Sim == sim, "and it can be closed without losing the store");
+
+        // Nobody shops in the stock room.
+        int trespassers = 0;
+        foreach (Core.Customers.Customer c in sim.Customers.Customers)
+        {
+            ZoneType zone = sim.Building.GetZone(new TilePos((int)MathF.Floor(c.X), (int)MathF.Floor(c.Z)));
+            if (zone is ZoneType.Warehouse or ZoneType.StaffOnly or ZoneType.Office) trespassers++;
+        }
+
+        Check(trespassers == 0, $"{trespassers} of {sim.Customers.Customers.Count} customers are in staff areas");
+
+        // Home delivery: an order comes in, the driver picks it, takes it out and the money arrives.
+        sim.HomeDelivery.Enabled = true;
+        int driverId = _main.UI.Staff.HireFirst(Core.Staff.StaffRole.Driver, "open");
+        Check(driverId != 0, "hired a delivery driver");
+        sim.Staff.SetDaysOff(driverId, DayOfWeek.Saturday, DayOfWeek.Sunday);
+        Core.Operations.OnlineOrder? order = sim.HomeDelivery.PlaceOrder();
+        Check(order is not null, "an online order came in");
+        if (order is null) return;
+        await Frames(2);
+        Check(_main.UI.ToastText.Contains("Online order"), "the news line announces it");
+        long other = sim.Finance.Today.Income[(int)Core.Economy.LedgerCategory.Other];
+        for (int i = 0; i < 150 && order.Status is Core.Operations.OnlineOrderStatus.Waiting or Core.Operations.OnlineOrderStatus.Picking; i++)
+        {
+            sim.AdvanceMinutes(1);
+            if (i == 12 && order.Status == Core.Operations.OnlineOrderStatus.Picking && _screenshotDir is not null)
+            {
+                await Frames(2);
+                await Screenshot("13_picking");
+            }
+        }
+
+        Core.Staff.Employee? driver = sim.Staff.Find(driverId);
+        Check(order.Status == Core.Operations.OnlineOrderStatus.OutForDelivery && order.UnitsPicked > 0 && driver is { Away: true },
+            $"the driver picked {order.UnitsPicked} of {order.UnitsWanted} items and left on the round ({order.Status}, {driver?.Activity})");
+        await Frames(3);
+        int onPremises = 0;
+        foreach (Core.Staff.Employee e in sim.Staff.Employees)
+            if (Views.StaffView.IsOnPremises(e)) onPremises++;
+        Check(_main.Staff.DrawnCount == onPremises, "the driver is not drawn in the store while away");
+        await ClickButton("Manage");
+        _main.UI.Manage.Open(5);
+        await Frames(6);
+        if (_screenshotDir is not null) await Screenshot("13_home_delivery");
+        await ClickButton("Close");
+        sim.AdvanceMinutes(Core.Operations.HomeDeliverySystem.RoundMinutes + 1);
+        Check(order.Status == Core.Operations.OnlineOrderStatus.Delivered && sim.HomeDelivery.DeliveredToday == 1 &&
+              sim.Finance.Today.Income[(int)Core.Economy.LedgerCategory.Other] == other + Core.Operations.HomeDeliverySystem.DeliveryFeePence,
+            $"the order was delivered for {Core.Economy.Finance.Format(order.ValuePence)} plus the delivery charge");
     }
 
     /// <summary>Milestone 7: a staffed counter, baking, offers, marketing, research, a breakdown and the Manage screen.</summary>

@@ -40,7 +40,7 @@ public sealed record LoadResult(Simulation Simulation, SaveMeta Meta, IReadOnlyL
 public static class SaveSystem
 {
     /// <summary>Version of the save layout. Increase when the layout changes and add a migration.</summary>
-    public const int CurrentFormatVersion = 5;
+    public const int CurrentFormatVersion = 6;
 
     private static readonly byte[] GzipMagic = { 0x1f, 0x8b };
 
@@ -90,6 +90,8 @@ public static class SaveSystem
         public bool SundayRules { get; set; } = true;
         public bool Shoplifting { get; set; } = true;
         public bool Breakdowns { get; set; } = true;
+        public bool HomeDelivery { get; set; }
+        public int HomeDelivered { get; set; }
         public Economy.MarketSnapshot? Market { get; set; }
         public List<LoanDto> Loans { get; set; } = new();
         public int DaysOverLimit { get; set; }
@@ -408,6 +410,8 @@ public static class SaveSystem
         g.SundayRules = sim.Customers.SundayTradingRules;
         g.Shoplifting = sim.Shoplifting;
         g.Breakdowns = !sim.Maintenance.Disabled;
+        g.HomeDelivery = sim.HomeDelivery.Enabled;
+        g.HomeDelivered = sim.HomeDelivery.DeliveredEver;
         for (int i = 0; i < catalog.Count; i++)
         {
             if (sim.Stock.PromotionOn(i) != Promotion.None) g.Promotions[catalog[i].Id] = (int)sim.Stock.PromotionOn(i);
@@ -518,6 +522,8 @@ public static class SaveSystem
         foreach (BrokenDto b in g.Broken) broken.Add((b.Id, b.Since, b.Engineer, b.Spoiled));
         sim.Maintenance.Restore(broken);
         sim.Maintenance.Disabled = !g.Breakdowns;
+        sim.HomeDelivery.Enabled = g.HomeDelivery;
+        sim.HomeDelivery.DeliveredEver = g.HomeDelivered;
         sim.Customers.SundayTradingRules = g.SundayRules;
         sim.Shoplifting = g.Shoplifting;
         if (g.Market is not null) sim.Market.Restore(g.Market);
