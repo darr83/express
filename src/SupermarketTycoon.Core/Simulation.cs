@@ -80,6 +80,7 @@ public sealed class Simulation
         Maintenance = new MaintenanceSystem(building, Stock, Finance, Clock, Customers, Settings.Seed) { Disabled = !Settings.Breakdowns };
         Customers.SundayTradingRules = Settings.SundayTradingRules;
         Shoplifting = Settings.Shoplifting;
+        HomeDelivery = new HomeDeliverySystem(Stock, Finance, Clock, Customers, Settings.Seed);
         Wire();
     }
 
@@ -87,6 +88,7 @@ public sealed class Simulation
     private void Wire()
     {
         Staff.Maintenance = Maintenance;
+        Staff.HomeDelivery = HomeDelivery;
         Stock.MadeInStore = p => Staff.BakeryRunning && StaffSystem.IsBakedInStore(Registry.Products, Registry.Products[p]);
         Customers.Paid += (c, _) => Marketing.OnPaid(c);
         Market.ExternalDemand = () => Marketing.DemandFactor * Time.Calendar.For(Clock.Date).DemandFactor;
@@ -160,6 +162,10 @@ public sealed class Simulation
         Customers.SundayTradingRules = previous.Customers.SundayTradingRules;
         Shoplifting = previous.Shoplifting;
         _autoOrderDay = previous._autoOrderDay;
+        HomeDelivery = new HomeDeliverySystem(Stock, Finance, Clock, Customers, Settings.Seed + Clock.Day + 1)
+        {
+            Enabled = previous.HomeDelivery.Enabled, DeliveredEver = previous.HomeDelivery.DeliveredEver,
+        };
         Wire();
     }
 
@@ -174,6 +180,7 @@ public sealed class Simulation
     public MarketingSystem Marketing { get; }
     public ResearchSystem Research { get; }
     public MaintenanceSystem Maintenance { get; }
+    public HomeDeliverySystem HomeDelivery { get; }
     private int _autoOrderDay = -1;
 
     /// <summary>The bills for one day at the store as it stands.</summary>
@@ -212,6 +219,15 @@ public sealed class Simulation
 
         if (ranged > 0 && empty * 5 >= ranged) alerts.Add($"{empty} of {ranged} products have sold out on the shelves");
         if (Stock.TotalGoodsInUnits > 0 && !Market.LorryPresent) alerts.Add($"{Stock.TotalGoodsInUnits} units are waiting at the delivery point");
+        if (HomeDelivery.Enabled && HomeDelivery.WaitingCount > 0)
+        {
+            bool driver = false;
+            foreach (Employee e in Staff.Employees)
+                if (e.Role == StaffRole.Driver) driver = true;
+            if (!driver) alerts.Add($"{HomeDelivery.WaitingCount} online orders are waiting and there is no delivery driver");
+            else if (HomeDelivery.WaitingCount >= 6) alerts.Add($"{HomeDelivery.WaitingCount} online orders are waiting: one driver cannot keep up");
+        }
+
         if (Customers.Cleanliness < 50) alerts.Add("The store is dirty: hire a cleaner");
         if (Customers.Today.StolenUnits >= 20 && !Customers.GuardOnDuty) alerts.Add($"{Customers.Today.StolenUnits} units have been stolen today and there is no security guard");
         foreach (Employee e in Staff.Employees)
@@ -242,6 +258,7 @@ public sealed class Simulation
             Clock.AdvanceMinutes(slice);
             Market.Update(slice);
             Maintenance.Update(slice);
+            HomeDelivery.Update(slice);
             if (_autoOrderDay != Clock.Day && Clock.Hour >= 5 && Research.Has("auto_order"))
             {
                 _autoOrderDay = Clock.Day;
@@ -269,6 +286,7 @@ public sealed class Simulation
         Stock.StartSalesDay(day);
         Market.StartDay(day);
         Maintenance.StartDay();
+        HomeDelivery.StartDay();
         Customers.ApplySundayLaw();
         Customers.StartDay();
         Staff.StartDay();

@@ -92,6 +92,7 @@ public sealed class Customer
 
     /// <summary>True for someone using a scan-as-you-shop handset: nothing to scan at the till.</summary>
     public bool ScansAsTheyShop { get; internal set; }
+    internal bool FeltCrowded;
 
     public int CheckoutId { get; internal set; }
     public double QueueWait { get; internal set; }
@@ -209,6 +210,7 @@ public sealed class CustomerSystem
     private int _indoorTiles;
     private int _nextId = 1;
     private bool _resync = true;
+    private int[] _crowd = Array.Empty<int>();
 
     public CustomerSystem(BuildingModel building, NavGrid nav, StoreStock stock, Finance finance, GameClock clock, int seed)
     {
@@ -375,6 +377,7 @@ public sealed class CustomerSystem
         }
 
         Spawn(minutes);
+        CountCrowd();
         Cleanliness = Math.Max(0, Cleanliness - 0.004 * _customers.Count * minutes);
         for (int i = _customers.Count - 1; i >= 0; i--)
         {
@@ -629,7 +632,7 @@ public sealed class CustomerSystem
                     affordable = true;
                     (ShelfLevelDef level, bool back) = StoreStock.ShelfOf(def, shelf);
                     NavCell? cell = AccessCell(fixture.ObjectId, back);
-                    if (cell is null || fromStreet is null || !fromStreet.Reaches(cell.Value)) continue;
+                    if (cell is null || fromStreet is null || !fromStreet.Reaches(cell.Value) || IsStaffOnly(cell.Value)) continue;
 
                     double weight = p.BaseDemand
                                     * profile.TierWeights[(int)p.Tier]
@@ -1173,10 +1176,55 @@ public sealed class CustomerSystem
         c.FieldVersion = _nav.Version;
     }
 
+    /// <summary>
+    /// Zones marked as staff areas are out of bounds to customers: nothing shelved there is on sale.
+    /// </summary>
+    private bool IsStaffOnly(NavCell cell) =>
+        _building.GetZone(new TilePos(cell.X * NavCell.FineCells / GridConstants.CellsPerTile, cell.Z * NavCell.FineCells / GridConstants.CellsPerTile))
+            is ZoneType.Warehouse or ZoneType.StaffOnly or ZoneType.Office or ZoneType.LoadingYard;
+
+    /// <summary>Counts the customers standing on each square metre, so that people can give one another room.</summary>
+    private void CountCrowd()
+    {
+        int size = _building.WidthTiles * _building.DepthTiles;
+        if (_crowd.Length != size) _crowd = new int[size];
+        else Array.Clear(_crowd);
+        foreach (Customer c in _customers)
+        {
+            int at = CrowdIndex(c.X, c.Z);
+            if (at >= 0) _crowd[at]++;
+        }
+    }
+
+    private int CrowdIndex(float x, float z)
+    {
+        int tx = (int)MathF.Floor(x), tz = (int)MathF.Floor(z);
+        return tx < 0 || tz < 0 || tx >= _building.WidthTiles || tz >= _building.DepthTiles ? -1 : tz * _building.WidthTiles + tx;
+    }
+
+    /// <summary>
+    /// Personal space: people slow down rather than walk through whoever is just ahead of them, so a
+    /// crowded aisle moves slowly. Nobody ever stops dead, so two people can always get past each other.
+    /// </summary>
+    private double SpaceFactor(Customer c)
+    {
+        int here = CrowdIndex(c.X, c.Z), ahead = CrowdIndex(c.X + c.DirX * 0.8f, c.Z + c.DirZ * 0.8f);
+        if (ahead < 0) return 1.0;
+        int others = ahead == here ? _crowd[ahead] - 1 : _crowd[ahead];
+        if (others >= 3 && !c.FeltCrowded && c.State == CustomerState.Shopping)
+        {
+            c.FeltCrowded = true;
+            c.Satisfaction -= 4;
+            Think(c, "It's so crowded I can hardly get down the aisle.");
+        }
+
+        return others <= 0 ? 1.0 : others == 1 ? 0.7 : others == 2 ? 0.5 : 0.35;
+    }
+
     private WalkResult Walk(Customer c, double minutes)
     {
         float x = c.X, z = c.Z, dx = c.DirX, dz = c.DirZ;
-        WalkResult r = NavWalk.Step(_nav, ref x, ref z, ref dx, ref dz, ref c.Field, ref c.FieldVersion, c.Target, c.Profile.Speed * minutes);
+        WalkResult r = NavWalk.Step(_nav, ref x, ref z, ref dx, ref dz, ref c.Field, ref c.FieldVersion, c.Target, c.Profile.Speed * minutes * SpaceFactor(c));
         c.X = x;
         c.Z = z;
         c.DirX = dx;

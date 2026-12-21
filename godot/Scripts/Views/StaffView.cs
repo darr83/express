@@ -31,6 +31,7 @@ public partial class StaffView : Node3D
         StaffRole.DeliAssistant => new Color("#4f8a3c"),
         StaffRole.Security => new Color("#11151c"),
         StaffRole.Maintenance => new Color("#c7a51a"),
+        StaffRole.Driver => new Color("#7a4a1e"),
         _ => new Color("#5a3d7a"),
     };
 
@@ -61,7 +62,7 @@ public partial class StaffView : Node3D
     /// <summary>How many staff were drawn last frame.</summary>
     public int DrawnCount { get; private set; }
 
-    public static bool IsOnPremises(Employee e) => e.State is StaffState.Working or StaffState.OnBreak or StaffState.Leaving or StaffState.Arriving;
+    public static bool IsOnPremises(Employee e) => !e.Away && e.State is StaffState.Working or StaffState.OnBreak or StaffState.Leaving or StaffState.Arriving;
 
     public override void _Process(double delta)
     {

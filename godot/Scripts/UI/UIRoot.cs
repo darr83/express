@@ -57,6 +57,10 @@ public partial class UIRoot : CanvasLayer
     private double _toastLeft;
     private ConfirmationDialog _bankrupt = null!;
     private ManageWindow _manage = null!;
+    private NewGameDialog _newGame = null!;
+    private Button _sound = null!;
+
+    public NewGameDialog NewGame => _newGame;
     private Button _alerts = null!;
     private double _alertsIn;
 
@@ -138,7 +142,7 @@ public partial class UIRoot : CanvasLayer
             DialogText = "The bank has called in its debts: the store has been beyond its overdraft for a week.\n\n" +
                          "You can carry on with the debts written off and money no longer a limit, or start again.",
         };
-        _bankrupt.Confirmed += () => GameRoot.Instance.NewGame(new GameSettings());
+        _bankrupt.Confirmed += () => _newGame.Open();
         _bankrupt.Canceled += () => _sim.Finance.ContinueAsSandbox();
         _bankrupt.VisibilityChanged += UpdateInputEnabled;
         AddChild(_bankrupt);
@@ -157,6 +161,11 @@ public partial class UIRoot : CanvasLayer
         _root.AddChild(_saveLoad);
         _saveLoad.Setup(this);
         _saveLoad.VisibilityChanged += UpdateInputEnabled;
+
+        _newGame = new NewGameDialog { Name = "NewGameDialog" };
+        _root.AddChild(_newGame);
+        _newGame.Setup();
+        _newGame.VisibilityChanged += UpdateInputEnabled;
 
         _confirm = new ConfirmationDialog { Name = "Confirm", Title = "Please confirm" };
         _confirm.Confirmed += () => _onConfirm?.Invoke();
@@ -203,6 +212,8 @@ public partial class UIRoot : CanvasLayer
         _sim.Staff.HolidayBooked += OnHoliday;
         _sim.Research.Finished += OnResearch;
         _sim.AutoOrdered += OnAutoOrdered;
+        _sim.HomeDelivery.OrderChanged += OnOnlineOrder;
+        _sound.Text = Audio.AudioDirector.Instance is { Enabled: false } ? "Sound: Off" : "Sound: On";
         _sim.Market.NewsAdded += OnNews;
         _sim.Market.DeliveryArrived += OnDelivery;
         _sim.Finance.WentBankrupt += OnBankrupt;
@@ -229,6 +240,13 @@ public partial class UIRoot : CanvasLayer
         _sim.Staff.HolidayBooked -= OnHoliday;
         _sim.Research.Finished -= OnResearch;
         _sim.AutoOrdered -= OnAutoOrdered;
+        _sim.HomeDelivery.OrderChanged -= OnOnlineOrder;
+    }
+
+    private void OnOnlineOrder(Core.Operations.OnlineOrder order)
+    {
+        if (order.Status == Core.Operations.OnlineOrderStatus.Missed) Toast($"Online order {order.Id} was not delivered. The customer is not pleased.", true);
+        else if (order.Status == Core.Operations.OnlineOrderStatus.Waiting && _sim.HomeDelivery.WaitingCount == 1) Toast($"Online order {order.Id} has come in: {order.UnitsWanted} items for home delivery.", false);
     }
 
     private string NameOf(int objectId) =>
@@ -263,6 +281,7 @@ public partial class UIRoot : CanvasLayer
     public void Toast(string text, bool bad)
     {
         _toastText.Text = text;
+        Audio.AudioDirector.Instance?.Play(bad ? "alert" : "chime", 1.0);
         _toastText.AddThemeColorOverride("font_color", bad ? new Color("#ffb4a8") : new Color("#e8f4e8"));
         _toast.Visible = true;
         _toast.ResetSize();
@@ -323,7 +342,7 @@ public partial class UIRoot : CanvasLayer
         row.AddThemeConstantOverride("separation", 8);
         rows.AddChild(row);
 
-        row.AddChild(MakeButton("New", "Start again with an empty plot", () => ConfirmDiscard("Start a new store?", () => GameRoot.Instance.NewGame(new GameSettings()))));
+        row.AddChild(MakeButton("New", "Start a new store and choose its sandbox settings", () => ConfirmDiscard("Start a new store?", () => _newGame.Open())));
         row.AddChild(MakeButton("Save", "Save this store to a slot", () => _saveLoad.Open(SaveLoadDialog.Mode.Save)));
         row.AddChild(MakeButton("Load", "Load a saved store", () => _saveLoad.Open(SaveLoadDialog.Mode.Load)));
         row.AddChild(new VSeparator());
@@ -375,7 +394,7 @@ public partial class UIRoot : CanvasLayer
             if (_finance.Visible) _finance.Visible = false;
             else _finance.Open();
         }));
-        row.AddChild(MakeButton("Manage", "Alerts and repairs, opening hours, offers and sales, marketing, the loyalty card and research", () =>
+        row.AddChild(MakeButton("Manage", "Alerts and repairs, opening hours, offers and sales, marketing, the loyalty card, research and home delivery", () =>
         {
             if (_manage.Visible) _manage.Visible = false;
             else _manage.Open();
@@ -443,6 +462,9 @@ public partial class UIRoot : CanvasLayer
     {
         Core.Time.GameClock clock = _sim.Clock;
         _clock.Text = $"{clock.DateText}   {clock.TimeText}";
+        Core.Time.CalendarDay occasion = Core.Time.Calendar.For(clock.Date);
+        _clock.TooltipText = occasion.IsSpecial ? $"{occasion.Name}. {clock.Season}." : $"{clock.Season}. Open Manage for the calendar.";
+        _clock.MouseFilter = Control.MouseFilterEnum.Stop;
         for (int i = 0; i < _speedButtons.Length; i++) _speedButtons[i].SetPressedNoSignal(Core.Time.GameClock.Speeds[i] == clock.Speed);
         Core.Economy.Finance finance = _sim.Finance;
         _money.Text = Core.Economy.Finance.Format(finance.Balance);
@@ -501,9 +523,16 @@ public partial class UIRoot : CanvasLayer
         row.AddChild(new VSeparator());
         row.AddChild(new Label
         {
-            Text = "Move: WASD or middle-drag    Zoom: wheel    Rotate view: Q / E",
+            Text = "Move: WASD or middle-drag    Zoom: wheel    Rotate: Q / E",
             Modulate = new Color(1, 1, 1, 0.6f),
         });
+        _sound = MakeButton("Sound: On", "Turn the game's sound on or off", () =>
+        {
+            if (Audio.AudioDirector.Instance is not { } audio) return;
+            audio.Enabled = !audio.Enabled;
+            _sound.Text = audio.Enabled ? "Sound: On" : "Sound: Off";
+        });
+        row.AddChild(_sound);
     }
 
     private void RefreshTool()
@@ -515,6 +544,7 @@ public partial class UIRoot : CanvasLayer
 
     private void OnMessage(string text, bool isError)
     {
+        if (isError && text.Length > 0) Audio.AudioDirector.Instance?.Play("error", 0.4);
         _message.Text = text;
         _message.AddThemeColorOverride("font_color", isError ? new Color("#ff7b6b") : new Color("#c8f0c8"));
     }
@@ -563,7 +593,7 @@ public partial class UIRoot : CanvasLayer
     public void ShowStatus(string text, bool isError = false) => OnMessage(text, isError);
 
     private void UpdateInputEnabled() =>
-        _main.Build.InputEnabled = !_saveLoad.Visible && !_confirm.Visible && !_notice.Visible && !_prompt.Visible && !_bankrupt.Visible;
+        _main.Build.InputEnabled = !_saveLoad.Visible && !_newGame.Visible && !_confirm.Visible && !_notice.Visible && !_prompt.Visible && !_bankrupt.Visible;
 
     // ---- helpers ----
 
@@ -589,6 +619,7 @@ public partial class UIRoot : CanvasLayer
     public static Button MakeButton(string text, string tooltip, System.Action onPressed)
     {
         var button = new Button { Text = text, TooltipText = tooltip, FocusMode = Control.FocusModeEnum.None };
+        button.Pressed += () => Audio.AudioDirector.Instance?.Play("click");
         button.Pressed += onPressed;
         return button;
     }

@@ -1,6 +1,6 @@
 # Supermarket Tycoon: Development Status
 
-Last updated: 21 December 2026 · Current milestone: **7 (Advanced systems) complete; Milestone 8 (Expansion and polish) next**
+Last updated: 21 December 2026 · Current milestone: **8 (Expansion and polish) complete. All eight milestones are built.**
 
 ## Completed systems
 
@@ -139,9 +139,22 @@ Last updated: 21 December 2026 · Current milestone: **7 (Advanced systems) comp
 * Save format version 5 adds offers, sales history, the loyalty scheme, campaigns, research, breakdowns, the sandbox rule switches, seniority and holidays. Older saves still load.
 * Tests: 103 unit tests; the play-through staffs a meat counter, bakes, runs offers, a campaign, the loyalty card and research, breaks a chiller and has it mended.
 
+**Milestone 8: Expansion and polish**
+
+* **New store window.** The New button opens the sandbox settings: store name, starting money (£50,000 to £5,000,000), plot of land (32 × 24 m up to 200 × 200 m) and switches for unlimited money, free construction, instant deliveries, shoplifting, equipment breakdowns and Sunday trading rules.
+* **Home delivery.** Switch it on in Manage. People order online while the store is open; a delivery driver (a new job) walks the shop picking each order from your shelves, carries it out and is away on the round for 40 minutes. The goods plus a £3.50 delivery charge are paid when it arrives. Orders nobody gets to by midnight are missed and cost reputation. The Home delivery tab lists every order and its state.
+* **Staff-only zones.** Customers no longer shop from shelves in areas zoned Warehouse, Staff only, Office or Loading yard.
+* **Personal space.** Customers slow down for whoever is just ahead instead of walking through them, so a crowded aisle moves slowly and shoppers remark on it. Nobody can become stuck.
+* **Sound.** Button clicks, building, errors, the till, news chimes and alerts, the delivery lorry and a background murmur that grows with the number of customers. Every sound is synthesised by the game at start-up, so there are no audio files. A Sound button on the bottom bar turns it off, and the choice is remembered.
+* **Windows build.** `godot/export_presets.cfg` holds a Windows Desktop preset (64-bit, product data included). Project > Export in Godot, or `godot --headless --path godot --export-release "Windows Desktop" ../build/windows/SupermarketTycoon.exe`, produces a folder that runs without Godot or .NET installed.
+* The clock shows the season and any occasion as a tooltip. Drivers wear brown.
+* Performance: an hour of game time with 300 customers in a 3,500 m² store of 240 fixtures simulates in well under a second, and a unit test now guards that.
+* Save format version 6 adds the home delivery switch and count. Older saves still load.
+* Tests: 108 unit tests; the play-through opens the new store window, checks nobody is shopping in the stock room, and follows an online order from the news line to the doorstep.
+
 ## In progress
 
-Nothing. Milestone 8 (Expansion and polish) is next.
+Nothing. All eight milestones of the specification are built. What remains is listed under Known limitations.
 
 ## Outstanding bugs
 
@@ -149,17 +162,17 @@ None known.
 
 ## Known limitations
 
-* Automated testing runs on Linux with a software renderer. Each milestone is play-tested on Windows by Darren; Milestones 3 to 7 have not had that play-test yet.
+* Automated testing runs on Linux with a software renderer. Each milestone is play-tested on Windows by Darren; Milestones 3 to 8 have not had that play-test yet. The Windows export has been built and its Linux twin run end to end, but the .exe itself has not been started on a Windows PC.
 * All models are generated placeholders: correct size and proportions, flat colours, no textures. Hand-modelled art replaces them file by file.
 * Floors and walls are flat colours rather than textured materials.
 * Single-storey only.
 * Multi-select and copy and paste cover equipment only. To copy floors, walls, doors and windows as well, save a blueprint.
 * The blueprint preview shows the outline, walls and equipment but only checks the plot edge and existing equipment; any other clash is reported when you click.
 * A new store has no staff. Until you hire a cashier only self-service checkouts work, and until you hire a shelf stacker nothing moves from the warehouse to the shelves.
-* Drivers cannot be hired yet; they arrive with home delivery in Milestone 8.
+* Home delivery has no van on screen: the driver walks to the edge of the plot and is away for a fixed 40 minutes. Online orders in progress are not saved.
 * Staff cannot be clicked on the shop floor yet; everything about them is on the staff screen. They are placeholder figures like customers.
-* Customers walk through one another, and several can stand on the same spot at a shelf (they are drawn slightly apart). Proper personal space comes with the performance and polish work.
-* Customers go anywhere a door leads, including the stock room if there are stocked shelves in it. Zones will restrict them in the polish milestone.
+* Customers slow for one another but can still overlap briefly when passing, and several can stand at the same shelf (they are drawn slightly apart).
+* Staff-only zones stop customers shopping there, but a customer's route may still cut through one if it is the shortest way.
 * Customers who are in the store when you save are not in the save; their baskets go back into stock. Loading starts with an empty shop floor.
 * Customers are plain placeholder figures with no animation, trolleys or baskets beyond a coloured box. Formal complaints are not modelled beyond what customers say and the reputation score.
 * Opening hours are in whole hours, one set for Monday to Saturday and one for Sunday.
@@ -172,10 +185,10 @@ None known.
 * Fish and deli counters work like the meat counter. Prep tables and mixers are still decorative, and baking needs only a baker and an oven.
 * Product packs are plain coloured boxes with placeholder colours. Eye-level and end-of-aisle sales effects, promotions and the pricing analysis screen come with customers and the economy.
 * Moving a shelf unit keeps its stock on it. Deleting one returns the stock to the warehouse even if storage is full.
-* Zones are labels for now. They start to matter with customers and staff (who may go where) in Milestones 4 and 5.
+* Only the staff-only kinds of zone change behaviour; the others are labels.
 * The wall above a door or below a window takes the finish of the side facing the camera.
 * The clipboard is kept only while the game is running.
-* Every new game starts on a 48 × 32 m plot, which can then be expanded. A choice of starting plot arrives with the sandbox settings.
+* The game opens on a default 48 × 32 m store with £250,000; use New to choose other settings.
 * Expanding the plot cannot be undone and clears the undo history.
 * Staff rooms, lockers, offices and customer facilities can be placed but do nothing yet.
 * A partition between two indoor rooms is centred on its grid line, so it takes 6 cm from each room.
@@ -183,12 +196,11 @@ None known.
 * The belted checkout has no rear access zone, so a cashier position can be walled in. Such a till simply never opens.
 * Rotation is in 90° steps for everything. Finer rotation for decorations comes with the decorations category.
 * Floor and wall meshes are rebuilt whole when changed. This is instant at current plot sizes and will be chunked for hypermarket-scale plots.
-* No Windows export preset yet: the game is run from the Godot editor. When one is added it must include `*.json` in its resource filter.
-* No sound.
+* Sound is synthesised placeholder effects; there is no music.
 
-## Next development milestone
+## Next development steps
 
-**Milestone 8: Expansion and polish.** The sandbox settings screen for a new game (starting money, plot size, unlimited money, free construction and the rule switches), customers kept to the sales floor by zones and given personal space, home delivery with drivers, sound, performance work for very large stores, and a Windows export.
+The eight milestones in the specification are complete. Suggested next steps, in the order they would improve the game most: a Windows play-test of Milestones 3 to 8 and fixes from it; hand-modelled art, textures and animated people in place of the placeholders; a delivery van and car park traffic; music; multi-storey buildings.
 
 ## How to run
 
@@ -202,3 +214,13 @@ None known.
 dotnet test src/SupermarketTycoon.Core.Tests
 godot --path godot -- --smoke-test --screenshots=screenshots
 ```
+
+## How to make a Windows build
+
+Install the export templates once (Editor > Manage Export Templates in Godot), then either use Project > Export > Windows Desktop > Export Project, or run:
+
+```
+godot --headless --path godot --export-release "Windows Desktop" ../build/windows/SupermarketTycoon.exe
+```
+
+Share the whole `build/windows` folder: the `.exe`, the `.pck` and the `data_SupermarketTycoon_windows_x86_64` folder must stay together.

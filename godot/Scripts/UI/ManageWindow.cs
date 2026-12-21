@@ -63,6 +63,11 @@ public partial class ManageWindow : PanelContainer
     private Label _researchNow = null!;
     private int _project = -1;
 
+    // home delivery
+    private CheckBox _homeOn = null!;
+    private Label _homeNow = null!;
+    private Tree _orders = null!;
+
     private double _refresh;
 
     public void Setup()
@@ -98,6 +103,7 @@ public partial class ManageWindow : PanelContainer
         BuildOffers();
         BuildMarketing();
         BuildResearch();
+        BuildHomeDelivery();
 
         _message = new Label();
         column.AddChild(_message);
@@ -332,6 +338,79 @@ public partial class ManageWindow : PanelContainer
         }));
     }
 
+    private void BuildHomeDelivery()
+    {
+        var page = new VBoxContainer { Name = "Home delivery" };
+        page.AddThemeConstantOverride("separation", 6);
+        _tabs.AddChild(page);
+        _homeOn = new CheckBox
+        {
+            Text = "Take online orders for home delivery", FocusMode = FocusModeEnum.None,
+            TooltipText = $"People order online while the store is open. A delivery driver picks each order from your shelves and takes it out; you are paid for the goods plus {Finance.FormatPrice(HomeDeliverySystem.DeliveryFeePence)} when it arrives. Orders still waiting at midnight are missed.",
+        };
+        _homeOn.Toggled += on =>
+        {
+            if (_sim.HomeDelivery.Enabled == on) return;
+            _sim.HomeDelivery.Enabled = on;
+            Say(on ? "Home delivery is on. Hire a delivery driver on the Staff screen if you have not already." : "Home delivery is off. Orders already taken will still be delivered.", false);
+            RefreshHome();
+        };
+        page.AddChild(_homeOn);
+        _homeNow = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart };
+        page.AddChild(_homeNow);
+        page.AddChild(StaffWindow.Heading("Orders"));
+        _orders = StaffWindow.MakeTree(new[] { "Order", "Placed", "Items wanted", "Items picked", "Value", "Status" }, new[] { 90, 170, 130, 130, 110, 0 }, 5);
+        _orders.SizeFlagsVertical = SizeFlags.ExpandFill;
+        page.AddChild(_orders);
+    }
+
+    private void RefreshHome()
+    {
+        HomeDeliverySystem home = _sim.HomeDelivery;
+        _homeOn.SetPressedNoSignal(home.Enabled);
+        int drivers = 0, out_ = 0;
+        foreach (Core.Staff.Employee e in _sim.Staff.Employees)
+        {
+            if (e.Role != Core.Staff.StaffRole.Driver) continue;
+            drivers++;
+            if (e.Away) out_++;
+        }
+
+        _homeNow.Text = $"{drivers} {(drivers == 1 ? "driver" : "drivers")} on the books, {out_} out on a round. {home.WaitingCount} {(home.WaitingCount == 1 ? "order" : "orders")} waiting. " +
+                        $"Today: {home.DeliveredToday} delivered for {Finance.Format(home.TakingsTodayPence)}, {home.MissedToday} missed. {home.DeliveredEver} delivered since you began." +
+                        (home.Enabled && drivers == 0 ? " There is nobody to deliver: hire a delivery driver." : "");
+        _orders.Clear();
+        TreeItem root = _orders.CreateItem();
+        for (int i = home.Orders.Count - 1; i >= 0; i--)
+        {
+            OnlineOrder o = home.Orders[i];
+            TreeItem row = _orders.CreateItem(root);
+            row.SetText(0, $"No. {o.Id}");
+            int day = (int)(o.PlacedAt / GameClock.MinutesPerDay), minute = (int)(o.PlacedAt % GameClock.MinutesPerDay);
+            row.SetText(1, $"{DayText(day)} {minute / 60:00}:{minute % 60:00}");
+            row.SetText(2, o.UnitsWanted.ToString());
+            row.SetText(3, o.Status == OnlineOrderStatus.Waiting ? "" : o.UnitsPicked.ToString());
+            row.SetText(4, o.Status == OnlineOrderStatus.Waiting ? "" : Finance.Format(o.ValuePence));
+            string who = _sim.Staff.Find(o.DriverId)?.Name ?? "a driver";
+            row.SetText(5, o.Status switch
+            {
+                OnlineOrderStatus.Waiting => "Waiting for a driver",
+                OnlineOrderStatus.Picking => $"Being picked by {who}",
+                OnlineOrderStatus.OutForDelivery => $"Out for delivery with {who}",
+                OnlineOrderStatus.Delivered => o.UnitsPicked < o.UnitsWanted ? "Delivered with items missing" : "Delivered",
+                _ => "Missed",
+            });
+            row.SetCustomColor(5, o.Status switch
+            {
+                OnlineOrderStatus.Delivered => new Color("#c8f0c8"),
+                OnlineOrderStatus.Missed => new Color("#ff7b6b"),
+                _ => new Color("#ffd866"),
+            });
+        }
+
+        if (root.GetChildCount() == 0) _orders.CreateItem(root).SetText(5, home.Enabled ? "No orders yet. They come in while the store is open." : "Home delivery is switched off.");
+    }
+
     // ---------------------------------------------------------------------------------------------
     // Showing the simulation
     // ---------------------------------------------------------------------------------------------
@@ -347,7 +426,7 @@ public partial class ManageWindow : PanelContainer
         if (Visible) RefreshAll();
     }
 
-    /// <summary>Opens the screen, optionally on a named tab (0 attention, 1 hours, 2 offers, 3 marketing, 4 research).</summary>
+    /// <summary>Opens the screen, optionally on a named tab (0 attention, 1 hours, 2 offers, 3 marketing, 4 research, 5 home delivery).</summary>
     public void Open(int tab = -1)
     {
         Visible = true;
@@ -372,6 +451,7 @@ public partial class ManageWindow : PanelContainer
         RefreshOffers();
         RefreshMarketing();
         RefreshResearch();
+        RefreshHome();
         int offers = _sim.Stock.PromotionCount;
         _summary.Text = $"{_sim.Alerts().Count} needing attention   {offers} {(offers == 1 ? "offer" : "offers")} running   " +
                         $"{_sim.Marketing.Campaigns.Count} {(_sim.Marketing.Campaigns.Count == 1 ? "campaign" : "campaigns")}   " +

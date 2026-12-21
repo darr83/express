@@ -617,7 +617,7 @@ The Core library cannot see Godot `Resource`s, so at startup the bridge converts
 
 ---
 
-## 12. What exists today (Milestones 1 to 7)
+## 12. What exists today (Milestones 1 to 8)
 
 ### Core library (`src/SupermarketTycoon.Core`, no Godot reference)
 
@@ -739,7 +739,7 @@ Gzip-compressed JSON: `formatVersion`, `meta` (name, time, counts) and `building
 
 ### Testing
 
-* `dotnet test src/SupermarketTycoon.Core.Tests`: 103 unit tests on the Core library.
+* `dotnet test src/SupermarketTycoon.Core.Tests`: 108 unit tests on the Core library.
 * `godot --path godot -- --smoke-test [--screenshots=<folder>]`: runs the real game, drives it with mouse and keyboard events and through the tools, saves, reloads, and exits 0 or 1.
 
 ### Staff (Milestone 5)
@@ -778,3 +778,15 @@ New Core classes: `MarketingSystem`, `CampaignDef`, `ResearchSystem`, `ResearchD
 * **The law.** `CustomerSystem.ApplySundayLaw` clamps Sunday hours for large stores and `ClosedByLawToday` keeps the doors shut on Easter Sunday and Christmas Day.
 * **Alerts.** `Simulation.Alerts()` builds the list on demand from the state of every system; the top bar and the Manage screen both read it.
 * Save format 5 stores all of the above by id.
+
+### Expansion and polish (Milestone 8)
+
+New Core class: `HomeDeliverySystem`, `OnlineOrder` (`Operations/HomeDelivery.cs`). New Godot classes: `UI/NewGameDialog.cs`, `Audio/AudioDirector.cs`. New file: `godot/export_presets.cfg`.
+
+* **Home delivery reuses the shop.** An `OnlineOrder` is a list of products and quantities. `StaffSystem.WorkDeliveries` walks a driver to a reachable shelf for each line and takes the units with `StoreStock.TakeFromShelf`, exactly as a customer would. Picked units belong to the order (and count in `StaffSystem.CarriedUnits`) until `HomeDeliverySystem.Complete` posts the sale, the cost of sales and the delivery charge, so stock and money stay accounted for at every step. If the driver's shift ends mid-pick, `PutBack` returns the goods.
+* **Staff-only zones** are one test in `CustomerSystem.Choose`: a shelf whose access square lies in a staff zone is never offered to a shopper.
+* **Personal space** is density, not collision. `CustomerSystem.CountCrowd` counts customers per square metre once per step; `SpaceFactor` slows a walker by how many people are in the square just ahead. It costs O(customers) and cannot deadlock.
+* **Settings** are a `GameSettings` record built by `NewGameDialog` and passed to `GameRoot.NewGame`. Each switch maps to one property on one system, the same properties the Manage and Market screens toggle during play.
+* **Sound** is one node. `AudioDirector` builds short `AudioStreamWav` buffers from formulas at start-up, plays them from a pool of eight players with a per-sound minimum gap, and listens to simulation events (`Customers.Paid`, `Construction.HistoryChanged`, `Market.DeliveryArrived`) and to UI buttons and news lines.
+* **Export.** The preset's include filter adds `*.json`, because product and material data are read as plain files. `AssetRegistry` already strips the `.remap` suffix that exported resources are listed with.
+* Save format 6.

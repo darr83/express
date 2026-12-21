@@ -38,9 +38,9 @@ public partial class GameRoot : Node
         Adopt(new Simulation(Assets.Core, new GameSettings()));
     }
 
-    public void NewGame(GameSettings settings)
+    public void NewGame(GameSettings settings, string? name = null)
     {
-        StoreName = "My Supermarket";
+        StoreName = string.IsNullOrWhiteSpace(name) ? "My Supermarket" : name.Trim();
         // Every new game plays out differently unless a seed was asked for.
         if (settings.Seed == new GameSettings().Seed) settings = settings with { Seed = (int)(Time.GetTicksUsec() & 0x7fffffff) };
         Adopt(new Simulation(Assets.Core, settings));
