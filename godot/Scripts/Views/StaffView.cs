@@ -25,6 +25,12 @@ public partial class StaffView : Node3D
         StaffRole.Cleaner => new Color("#6b6f7a"),
         StaffRole.Manager => new Color("#1c1c22"),
         StaffRole.WarehouseAssistant => new Color("#d9731a"),
+        StaffRole.Baker => new Color("#f4f1ea"),
+        StaffRole.Butcher => new Color("#a3262e"),
+        StaffRole.Fishmonger => new Color("#2b7fb8"),
+        StaffRole.DeliAssistant => new Color("#4f8a3c"),
+        StaffRole.Security => new Color("#11151c"),
+        StaffRole.Maintenance => new Color("#c7a51a"),
         _ => new Color("#5a3d7a"),
     };
 
@@ -77,7 +83,7 @@ public partial class StaffView : Node3D
             _heads.SetInstanceTransform(shown, new Transform3D(basis, at + new Vector3(0, 1.6f, 0)));
             _heads.SetInstanceColor(shown, new Color("#e0ac84").SrgbToLinear());
             _tabards.SetInstanceTransform(shown, new Transform3D(basis, at + new Vector3(0, 1.05f, 0)));
-            _tabards.SetInstanceColor(shown, (e.Role == StaffRole.Manager ? new Color("#c9a227") : new Color("#f2e9c9")).SrgbToLinear());
+            _tabards.SetInstanceColor(shown, (e.Role == StaffRole.Manager || e.Senior ? new Color("#c9a227") : e.Role == StaffRole.Security ? new Color("#d8e830") : new Color("#f2e9c9")).SrgbToLinear());
             shown++;
             if (e.CarriedUnits <= 0) continue;
             _boxes.SetInstanceTransform(boxes, new Transform3D(basis, at + basis * new Vector3(0, 0.95f, 0.36f)));

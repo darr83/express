@@ -40,7 +40,7 @@ public sealed record LoadResult(Simulation Simulation, SaveMeta Meta, IReadOnlyL
 public static class SaveSystem
 {
     /// <summary>Version of the save layout. Increase when the layout changes and add a migration.</summary>
-    public const int CurrentFormatVersion = 4;
+    public const int CurrentFormatVersion = 5;
 
     private static readonly byte[] GzipMagic = { 0x1f, 0x8b };
 
@@ -76,6 +76,20 @@ public static class SaveSystem
         public double Cleanliness { get; set; } = 100;
         public List<EmployeeDto> Staff { get; set; } = new();
         public bool FreeConstruction { get; set; }
+        public Dictionary<string, int> Promotions { get; set; } = new();
+
+        /// <summary>Per product: seven days of unit sales, then the all-time total.</summary>
+        public Dictionary<string, long[]> Sales { get; set; } = new();
+        public bool Loyalty { get; set; }
+        public int Members { get; set; }
+        public List<CampaignDto> Campaigns { get; set; } = new();
+        public List<string> ResearchDone { get; set; } = new();
+        public string? ResearchNow { get; set; }
+        public int ResearchDays { get; set; }
+        public List<BrokenDto> Broken { get; set; } = new();
+        public bool SundayRules { get; set; } = true;
+        public bool Shoplifting { get; set; } = true;
+        public bool Breakdowns { get; set; } = true;
         public Economy.MarketSnapshot? Market { get; set; }
         public List<LoanDto> Loans { get; set; } = new();
         public int DaysOverLimit { get; set; }
@@ -90,6 +104,20 @@ public static class SaveSystem
 
         public List<LotDto> Warehouse { get; set; } = new();
         public List<FixtureDto> Fixtures { get; set; } = new();
+    }
+
+    private sealed class CampaignDto
+    {
+        public string Id { get; set; } = "";
+        public int End { get; set; }
+    }
+
+    private sealed class BrokenDto
+    {
+        public int Id { get; set; }
+        public double Since { get; set; }
+        public double Engineer { get; set; } = -1;
+        public bool Spoiled { get; set; }
     }
 
     private sealed class LoanDto
@@ -119,6 +147,9 @@ public static class SaveSystem
         public long Paid { get; set; }
         public int Hired { get; set; }
         public int Training { get; set; } = -1;
+        public bool Senior { get; set; }
+        public int HolFrom { get; set; } = -1;
+        public int HolUntil { get; set; } = -1;
     }
 
     private sealed class LedgerDto
@@ -347,6 +378,7 @@ public static class SaveSystem
                 Id = e.Id, Name = e.Name, Role = e.Role.ToString(), Skill = e.Skill, Reliability = e.Reliability, Morale = e.Morale,
                 Wage = e.WagePence, Shift = e.Shift.Id, Off1 = (int)e.DayOff1, Off2 = (int)e.DayOff2, Hours = e.HoursWorked,
                 Paid = e.WagesPaidPence, Hired = e.HiredOnDay, Training = e.TrainingUntilDay,
+                Senior = e.Senior, HolFrom = e.HolidayFromDay, HolUntil = e.HolidayUntilDay,
             });
             // Stock in a stacker's hands goes back to the warehouse in the file.
             if (e.Job is not null)
@@ -364,6 +396,28 @@ public static class SaveSystem
         }
 
         g.FreeConstruction = sim.Construction.FreeConstruction;
+        g.Loyalty = sim.Marketing.LoyaltyScheme;
+        g.Members = sim.Marketing.Members;
+        foreach (ActiveCampaign c in sim.Marketing.Campaigns) g.Campaigns.Add(new CampaignDto { Id = c.Def.Id, End = c.EndDay });
+        g.ResearchDone.AddRange(sim.Research.Completed);
+        g.ResearchDone.Sort(StringComparer.Ordinal);
+        g.ResearchNow = sim.Research.Current?.Id;
+        g.ResearchDays = sim.Research.DaysLeft;
+        foreach (Operations.Breakdown b in sim.Maintenance.Broken.Values)
+            g.Broken.Add(new BrokenDto { Id = b.ObjectId, Since = b.Since, Engineer = b.EngineerDueAt, Spoiled = b.Spoiled });
+        g.SundayRules = sim.Customers.SundayTradingRules;
+        g.Shoplifting = sim.Shoplifting;
+        g.Breakdowns = !sim.Maintenance.Disabled;
+        for (int i = 0; i < catalog.Count; i++)
+        {
+            if (sim.Stock.PromotionOn(i) != Promotion.None) g.Promotions[catalog[i].Id] = (int)sim.Stock.PromotionOn(i);
+            if (sim.Stock.SoldEver(i) == 0) continue;
+            int[] week = sim.Stock.SalesWeek(i);
+            var row = new long[week.Length + 1];
+            for (int d = 0; d < week.Length; d++) row[d] = week[d];
+            row[^1] = sim.Stock.SoldEver(i);
+            g.Sales[catalog[i].Id] = row;
+        }
         g.Market = sim.Market.Snapshot();
         g.DaysOverLimit = sim.Finance.DaysOverLimit;
         g.Bankrupt = sim.Finance.Bankrupt;
@@ -446,6 +500,26 @@ public static class SaveSystem
 
         sim.Finance.RestoreLoans(loans, g.DaysOverLimit, g.Bankrupt);
         sim.Construction.FreeConstruction = g.FreeConstruction;
+        foreach ((string id, int promotion) in g.Promotions)
+            if (catalog.TryGetIndex(id, out int offered) && Enum.IsDefined((Promotion)promotion)) sim.Stock.SetPromotion(offered, (Promotion)promotion);
+        foreach ((string id, long[] row) in g.Sales)
+        {
+            if (!catalog.TryGetIndex(id, out int sold) || row.Length == 0) continue;
+            var week = new int[row.Length - 1];
+            for (int d = 0; d < week.Length; d++) week[d] = (int)row[d];
+            sim.Stock.RestoreSales(sold, week, row[^1]);
+        }
+
+        var campaigns = new List<(string, int)>();
+        foreach (CampaignDto c in g.Campaigns) campaigns.Add((c.Id, c.End));
+        sim.Marketing.Restore(g.Loyalty, g.Members, campaigns);
+        sim.Research.Restore(g.ResearchDone, g.ResearchNow, g.ResearchDays);
+        var broken = new List<(int, double, double, bool)>();
+        foreach (BrokenDto b in g.Broken) broken.Add((b.Id, b.Since, b.Engineer, b.Spoiled));
+        sim.Maintenance.Restore(broken);
+        sim.Maintenance.Disabled = !g.Breakdowns;
+        sim.Customers.SundayTradingRules = g.SundayRules;
+        sim.Shoplifting = g.Shoplifting;
         if (g.Market is not null) sim.Market.Restore(g.Market);
         foreach (LotDto lot in g.GoodsIn)
             if (catalog.TryGetIndex(lot.P, out int arrived)) sim.Stock.GoodsInLots(arrived).Add(lot.Q, lot.E);
@@ -462,7 +536,8 @@ public static class SaveSystem
             }
 
             sim.Staff.Restore(e.Id, e.Name, role, e.Skill, e.Reliability, e.Morale, e.Wage, e.Shift,
-                (DayOfWeek)Math.Clamp(e.Off1, 0, 6), (DayOfWeek)Math.Clamp(e.Off2, 0, 6), e.Hours, e.Paid, e.Hired, e.Training);
+                (DayOfWeek)Math.Clamp(e.Off1, 0, 6), (DayOfWeek)Math.Clamp(e.Off2, 0, 6), e.Hours, e.Paid, e.Hired, e.Training,
+                e.Senior, e.HolFrom, e.HolUntil);
         }
 
         if (g.Hours is { Length: 4 } h)
@@ -665,6 +740,7 @@ public static class SaveSystem
         if (dto.Game is not null) settings = settings with { StartingMoneyPence = dto.Game.StartingMoney, UnlimitedMoney = dto.Game.UnlimitedMoney };
         var sim = new Simulation(registry, model, settings);
         if (dto.Game is not null) LoadGame(dto.Game, sim, warnings);
+        sim.ApplyModifiers();
         return new LoadResult(sim, dto.Meta, warnings);
     }
 

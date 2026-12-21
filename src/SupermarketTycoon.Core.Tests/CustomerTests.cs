@@ -48,7 +48,12 @@ public class CustomerTests
             Assert.True(sim.Stock.ShelfUnits(cat.IndexOf("beans")) > 0 && sim.Stock.ShelfUnits(cat.IndexOf("milk")) > 0);
         }
 
-        if (!organic) sim.Customers.ClosesAt = sim.Customers.OpensAt;   // only the customers the test brings in
+        if (!organic)
+        {
+            sim.Customers.ClosesAt = sim.Customers.OpensAt;
+            sim.Customers.SundayClosesAt = sim.Customers.SundayOpensAt;
+        }
+   // only the customers the test brings in
         return (sim, gondola.ObjectId, chiller.ObjectId, checkout.ObjectId);
     }
 

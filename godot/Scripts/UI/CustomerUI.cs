@@ -99,7 +99,10 @@ public partial class CustomersWindow : PanelContainer
             $"Sold out   {t.LostSales[(int)LostSaleReason.OutOfStock]}\n" +
             $"Not sold here   {t.LostSales[(int)LostSaleReason.NotStocked]}\n" +
             $"Too expensive   {t.LostSales[(int)LostSaleReason.TooExpensive]}\n" +
-            $"Could not be reached   {t.LostSales[(int)LostSaleReason.CouldNotReach]}\n\n" +
+            $"Could not be reached   {t.LostSales[(int)LostSaleReason.CouldNotReach]}\n" +
+            $"Counter not staffed   {t.LostSales[(int)LostSaleReason.CounterClosed]}\n" +
+            $"Stolen   {t.StolenUnits} units ({t.ThievesCaught} thieves caught)\n" +
+            $"Age checks nobody came to   {t.AgeRefusals}\n\n" +
             $"Satisfaction today   {(t.Departed > 0 ? $"{t.AverageSatisfaction:0} out of 100" : "nobody has left yet")}\n" +
             $"Reputation   {cs.Reputation:0} out of 100\n" +
             $"Customers served so far   {cs.ServedAllTime}";

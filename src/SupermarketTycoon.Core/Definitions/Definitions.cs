@@ -109,6 +109,12 @@ public sealed record EquipmentDef
     /// <summary>True for somewhere staff can sit down on their break.</summary>
     public bool StaffRest { get; init; }
 
+    /// <summary>
+    /// The job that works at this equipment ("Butcher", "Fishmonger", "DeliAssistant", "Baker"), or empty.
+    /// A serve-over counter only sells while its member of staff is behind it.
+    /// </summary>
+    public string ServedBy { get; init; } = "";
+
     /// <summary>True for the goods-in point: deliveries are left beside it.</summary>
     public bool DeliveryPoint { get; init; }
 

@@ -30,6 +30,9 @@ public enum LostSaleReason
     NotStocked,
     TooExpensive,
     CouldNotReach,
+
+    /// <summary>The counter that sells it had nobody serving.</summary>
+    CounterClosed,
 }
 
 /// <summary>Why no customers are arriving, for the interface.</summary>
@@ -84,6 +87,12 @@ public sealed class Customer
     public int ItemsMissed { get; internal set; }
 
     /// <summary>The checkout they are heading for or standing at, or 0.</summary>
+    /// <summary>True for a member of the store's loyalty scheme.</summary>
+    public bool HasCard { get; internal set; }
+
+    /// <summary>True for someone using a scan-as-you-shop handset: nothing to scan at the till.</summary>
+    public bool ScansAsTheyShop { get; internal set; }
+
     public int CheckoutId { get; internal set; }
     public double QueueWait { get; internal set; }
 
@@ -132,6 +141,18 @@ public sealed class CustomerStats
     public int Served { get; internal set; }
     public int LeftEmptyHanded { get; internal set; }
     public int WalkedOutOfQueue { get; internal set; }
+    /// <summary>Units walked out of the door without being paid for.</summary>
+    public int StolenUnits { get; internal set; }
+
+    /// <summary>Shoplifters stopped at the door.</summary>
+    public int ThievesCaught { get; internal set; }
+
+    /// <summary>Times nobody was there to approve an age-restricted sale at a self-service till.</summary>
+    public int AgeRefusals { get; internal set; }
+
+    /// <summary>Takings from loyalty card holders.</summary>
+    public long CardSalesPence { get; internal set; }
+
     public int[] LostSales { get; } = new int[Enum.GetValues<LostSaleReason>().Length];
     public double SatisfactionSum { get; internal set; }
     public int Departed { get; internal set; }
@@ -139,6 +160,10 @@ public sealed class CustomerStats
 
     internal void Reset()
     {
+        StolenUnits = 0;
+        ThievesCaught = 0;
+        AgeRefusals = 0;
+        CardSalesPence = 0;
         Entered = Served = LeftEmptyHanded = WalkedOutOfQueue = Departed = 0;
         SatisfactionSum = 0;
         Array.Clear(LostSales);
@@ -173,6 +198,7 @@ public sealed class CustomerSystem
     private readonly Dictionary<int, CheckoutLane> _lanes = new();
     private readonly Dictionary<(int ObjectId, bool Back), NavCell?> _access = new();
     private readonly List<string> _thoughts = new();
+    private readonly bool[] _ageRestricted;
     private readonly double[] _subgroupWeight;
     private double _subgroupWeightTotal;
     private int _seenVersion = -1;
@@ -199,6 +225,8 @@ public sealed class CustomerSystem
         _subgroupWeight = new double[_catalog.Subgroups.Count];
         foreach (ProductDef p in _catalog.Products) _subgroupWeight[p.Subgroup] = Math.Max(_subgroupWeight[p.Subgroup], p.BaseDemand);
         foreach (double w in _subgroupWeight) _subgroupWeightTotal += w;
+        _ageRestricted = new bool[_catalog.Departments.Count];
+        for (int d = 0; d < _ageRestricted.Length; d++) _ageRestricted[d] = _catalog.Departments[d].Id == "alcohol";
     }
 
     public IReadOnlyList<Customer> Customers => _customers;
@@ -240,15 +268,77 @@ public sealed class CustomerSystem
     /// <summary>Raised when a customer has paid: the customer and the total in pence.</summary>
     public event Action<Customer, long>? Paid;
 
+    /// <summary>
+    /// Sets the opening hours, in minutes after midnight. Under the Sunday trading law a large store's
+    /// Sunday hours are kept within 10:00 to 18:00 and to six hours at most.
+    /// </summary>
+    public void SetHours(int opens, int closes, int sundayOpens, int sundayCloses)
+    {
+        OpensAt = Math.Clamp(opens, 0, 24 * 60);
+        ClosesAt = Math.Clamp(closes, OpensAt, 24 * 60);
+        SundayOpensAt = Math.Clamp(sundayOpens, 0, 24 * 60);
+        SundayClosesAt = Math.Clamp(sundayCloses, SundayOpensAt, 24 * 60);
+        ApplySundayLaw();
+    }
+
+    /// <summary>Brings the Sunday hours within the law, if it applies to this store.</summary>
+    public void ApplySundayLaw()
+    {
+        if (!SundayTradingRules || !IsLargeStore) return;
+        SundayOpensAt = Math.Clamp(SundayOpensAt, 10 * 60, 18 * 60);
+        SundayClosesAt = Math.Clamp(SundayClosesAt, SundayOpensAt, Math.Min(18 * 60, SundayOpensAt + 6 * 60));
+    }
+
+    /// <summary>True on the two days a large store must stay shut by law.</summary>
+    public bool ClosedByLawToday => SundayTradingRules && IsLargeStore && Time.Calendar.For(_clock.Date).LargeStoresClosed;
+
     public bool IsOpenNow
     {
         get
         {
+            if (ClosedByLawToday) return false;
             bool sunday = _clock.DayOfWeek == DayOfWeek.Sunday;
             double m = _clock.MinuteOfDay;
             return m >= (sunday ? SundayOpensAt : OpensAt) && m < (sunday ? SundayClosesAt : ClosesAt);
         }
     }
+
+    // ---- hooks set by the other systems ----
+
+    /// <summary>Equipment that is broken down: a till in this set serves nobody.</summary>
+    public HashSet<int> OutOfOrder { get; } = new();
+
+    /// <summary>Serve-over counters with nobody behind them. Customers cannot buy from these.</summary>
+    public HashSet<int> UnstaffedCounters { get; } = new();
+
+    /// <summary>Staff at work in the store now, for approving age-restricted sales at self-service.</summary>
+    public int StaffOnFloor { get; set; }
+
+    /// <summary>A security guard is at work.</summary>
+    public bool GuardOnDuty { get; set; }
+
+    /// <summary>Chance that a customer with a basket tries to leave without paying.</summary>
+    public double TheftChance { get; set; } = 0.012;
+
+    /// <summary>Share of arriving customers who hold the store's loyalty card (0 when there is no scheme).</summary>
+    public double CardShare { get; set; }
+
+    /// <summary>Share of arriving customers using scan-as-you-shop handsets (0 until it is researched).</summary>
+    public double ScanAsYouShopShare { get; set; }
+
+    /// <summary>Multiplier on every till's speed (research).</summary>
+    public double CheckoutSpeedBonus { get; set; } = 1.0;
+
+    /// <summary>Sunday trading law applies: a large store may open for six hours between 10:00 and 18:00 on a Sunday and not at all on Easter Sunday or Christmas Day.</summary>
+    public bool SundayTradingRules { get; set; } = true;
+
+    /// <summary>Sales floor above which the Sunday trading law applies, in square metres.</summary>
+    public const int LargeStoreTiles = 280;
+
+    public bool IsLargeStore => _indoorTiles > LargeStoreTiles;
+
+    /// <summary>Raised when stock is stolen: units and their cost.</summary>
+    public event Action<int, long>? Stolen;
 
     /// <summary>The market's effect on footfall: events, the season and how the store compares with its competitors. 1 is normal.</summary>
     public double DemandFactor { get; set; } = 1.0;
@@ -435,6 +525,8 @@ public sealed class CustomerSystem
             Z = sz,
             State = CustomerState.Shopping,
         };
+        c.HasCard = _rng.NextDouble() < CardShare;
+        c.ScansAsTheyShop = _rng.NextDouble() < ScanAsYouShopShare;
         WriteList(c);
         _customers.Add(c);
         Today.Entered++;
@@ -507,7 +599,7 @@ public sealed class CustomerSystem
         stop = default;
         CustomerProfile profile = c.Profile;
         FlowField? fromStreet = _street is null ? null : _nav.FieldTo(_street.Value);
-        bool ranged = false, inStock = false, affordable = false;
+        bool ranged = false, inStock = false, affordable = false, counterShut = false;
         double total = 0;
         var options = new List<(Customer.Stop Stop, double Weight)>();
 
@@ -523,8 +615,15 @@ public sealed class CustomerSystem
                     if (p.Subgroup != subgroup) continue;
                     ranged = true;
                     if (facing.Stock.Total == 0) continue;
+                    if (UnstaffedCounters.Contains(fixture.ObjectId))
+                    {
+                        counterShut = true;
+                        continue;
+                    }
+
                     inStock = true;
-                    long price = _stock.RetailPrice(p.Index);
+                    long price = _stock.SellingPrice(p.Index, c.HasCard);
+                    Promotion offer = _stock.PromotionOn(p.Index);
                     double over = (double)price / p.RrpPence - 1.0;
                     if (over > profile.MaxOverRrp) continue;
                     affordable = true;
@@ -536,7 +635,8 @@ public sealed class CustomerSystem
                                     * profile.TierWeights[(int)p.Tier]
                                     * Math.Exp(-profile.PriceSensitivity * over * 4.0)
                                     * (0.6 + 0.8 * p.Quality * profile.QualityPreference)
-                                    * ShelfAppeal(level, def);
+                                    * ShelfAppeal(level, def)
+                                    * PromotionInfo.Pull(offer, c.HasCard);
                     if (weight <= 0) continue;
                     options.Add((new Customer.Stop { Subgroup = subgroup, ObjectId = fixture.ObjectId, Shelf = shelf, Product = p.Index, Cell = cell.Value }, weight));
                     total += weight;
@@ -544,7 +644,7 @@ public sealed class CustomerSystem
             }
         }
 
-        reason = !ranged ? LostSaleReason.NotStocked : !inStock ? LostSaleReason.OutOfStock : !affordable ? LostSaleReason.TooExpensive : LostSaleReason.CouldNotReach;
+        reason = !ranged ? LostSaleReason.NotStocked : !inStock ? (counterShut ? LostSaleReason.CounterClosed : LostSaleReason.OutOfStock) : !affordable ? LostSaleReason.TooExpensive : LostSaleReason.CouldNotReach;
         if (options.Count == 0) return false;
         double roll = _rng.NextDouble() * total;
         foreach ((Customer.Stop option, double weight) in options)
@@ -584,6 +684,10 @@ public sealed class CustomerSystem
             case LostSaleReason.TooExpensive:
                 c.Satisfaction -= 6;
                 Think(c, $"The {what} was too expensive.");
+                break;
+            case LostSaleReason.CounterClosed:
+                c.Satisfaction -= 7;
+                Think(c, $"There was nobody serving at the counter for {what}.");
                 break;
             default:
                 c.Satisfaction -= 6;
@@ -687,7 +791,7 @@ public sealed class CustomerSystem
     private void TakeFromShelf(Customer c)
     {
         Customer.Stop stop = c.Stops[c.StopIndex];
-        long price = _stock.RetailPrice(stop.Product);
+        long price = _stock.SellingPrice(stop.Product, c.HasCard);
         long room = c.BudgetPence - c.BasketValuePence;
         int want = (int)Math.Min(stop.Qty, price > 0 ? room / price : stop.Qty);
         if (want <= 0)
@@ -718,6 +822,7 @@ public sealed class CustomerSystem
         }
 
         AddToBasket(c, stop.Product, got, price);
+        TakeOfferExtras(c, stop, got, price);
         c.ItemsFound++;
         c.Satisfaction = Math.Min(100, c.Satisfaction + 2);
 
@@ -732,13 +837,40 @@ public sealed class CustomerSystem
         var extras = new List<(int Shelf, int Product)>();
         for (int shelf = back ? levels : 0; shelf < (back ? levels * 2 : levels) && shelf < fixture.Shelves.Length; shelf++)
             foreach (ShelfFacing f in fixture.Shelves[shelf])
-                if (f.Stock.Total > 0 && f.Product != stop.Product && _stock.RetailPrice(f.Product) <= c.BudgetPence - c.BasketValuePence &&
-                    (double)_stock.RetailPrice(f.Product) / _catalog[f.Product].RrpPence - 1.0 <= c.Profile.MaxOverRrp)
+                if (f.Stock.Total > 0 && f.Product != stop.Product && _stock.SellingPrice(f.Product, c.HasCard) <= c.BudgetPence - c.BasketValuePence &&
+                    (double)_stock.SellingPrice(f.Product, c.HasCard) / _catalog[f.Product].RrpPence - 1.0 <= c.Profile.MaxOverRrp)
                     extras.Add((shelf, f.Product));
         if (extras.Count == 0) return;
         (int extraShelf, int extraProduct) = extras[_rng.Next(extras.Count)];
-        long extraPrice = _stock.RetailPrice(extraProduct);
+        long extraPrice = _stock.SellingPrice(extraProduct, c.HasCard);
         if (_stock.TakeFromShelf(stop.ObjectId, extraShelf, extraProduct, 1) == 1) AddToBasket(c, extraProduct, 1, extraPrice);
+    }
+
+    /// <summary>
+    /// Multi-buy offers: buy one get one free adds a free unit for each one paid for; three for two makes
+    /// the basket up to a multiple of three where the shelf and the budget allow, with every third free.
+    /// </summary>
+    private void TakeOfferExtras(Customer c, Customer.Stop stop, int got, long price)
+    {
+        Promotion offer = _stock.PromotionOn(stop.Product);
+        if (offer == Promotion.BuyOneGetOneFree)
+        {
+            int free = _stock.TakeFromShelf(stop.ObjectId, stop.Shelf, stop.Product, got);
+            if (free > 0) AddToBasket(c, stop.Product, free, 0);
+        }
+        else if (offer == Promotion.ThreeForTwo)
+        {
+            // Pay for a second if they only wanted one, then the third is free.
+            int paid = got;
+            if (paid % 2 == 1 && price <= c.BudgetPence - c.BasketValuePence && _stock.TakeFromShelf(stop.ObjectId, stop.Shelf, stop.Product, 1) == 1)
+            {
+                AddToBasket(c, stop.Product, 1, price);
+                paid++;
+            }
+
+            int free = _stock.TakeFromShelf(stop.ObjectId, stop.Shelf, stop.Product, paid / 2);
+            if (free > 0) AddToBasket(c, stop.Product, free, 0);
+        }
     }
 
     private static void AddToBasket(Customer c, int product, int qty, long price)
@@ -768,9 +900,39 @@ public sealed class CustomerSystem
             return;
         }
 
+        if (_rng.NextDouble() < TheftChance)
+        {
+            Shoplift(c);
+            return;
+        }
+
         c.State = CustomerState.ToCheckout;
         c.CheckoutId = 0;
         ChooseCheckout(c);
+    }
+
+    /// <summary>Heads for the door without paying. A guard on duty stops most of them and the goods go back.</summary>
+    private void Shoplift(Customer c)
+    {
+        if (GuardOnDuty && _rng.NextDouble() < 0.75)
+        {
+            Today.ThievesCaught++;
+            ReturnBasket(c);
+            Think(c, "The security guard stopped me at the door.");
+            Leave(c);
+            return;
+        }
+
+        long value = 0;
+        foreach (BasketLine line in c.BasketLines) value += line.Qty * _stock.CostPrice(line.Product);
+        int units = c.BasketUnits;
+        Today.StolenUnits += units;
+        c.BasketLines.Clear();
+        c.BasketValuePence = 0;
+        c.BasketUnits = 0;
+        _finance.RecordWaste(value);
+        Stolen?.Invoke(units, value);
+        Leave(c);
     }
 
     // ------------------------------------------------------------------------------------------------
@@ -784,7 +946,7 @@ public sealed class CustomerSystem
         var here = NavCell.At(c.X, c.Z);
         foreach (CheckoutLane lane in _lanes.Values)
         {
-            if (!lane.IsOpen || lane.Closing) continue;
+            if (!lane.IsOpen || lane.Closing || OutOfOrder.Contains(lane.ObjectId)) continue;
             FlowField? field = _nav.FieldTo(lane.Cell);
             if (field is null || !field.Reaches(here)) continue;
             // Each person ahead is worth a fair walk; people judge queues by length.
@@ -862,7 +1024,7 @@ public sealed class CustomerSystem
 
     private void Serve(CheckoutLane lane, double minutes)
     {
-        if (lane.QueueList.Count == 0 || !lane.IsOpen) return;
+        if (lane.QueueList.Count == 0 || !lane.IsOpen || OutOfOrder.Contains(lane.ObjectId)) return;
         Customer c = lane.QueueList[0];
         if (c.State == CustomerState.Queueing)
         {
@@ -870,7 +1032,9 @@ public sealed class CustomerSystem
             float dx = lane.FrontX - c.X, dz = lane.FrontZ - c.Z;
             if (dx * dx + dz * dz > 0.05f) return;
             c.State = CustomerState.Paying;
-            lane.ServiceLeft = (c.BasketUnits / Math.Max(0.1, lane.Def.ItemsPerMinute) + lane.Def.PaymentMinutes) / Math.Max(0.3, lane.SpeedFactor);
+            double scanning = c.ScansAsTheyShop ? 0 : c.BasketUnits / Math.Max(0.1, lane.Def.ItemsPerMinute);
+            lane.ServiceLeft = (scanning + lane.Def.PaymentMinutes) / Math.Max(0.3, lane.SpeedFactor * CheckoutSpeedBonus);
+            if (lane.Def.Checkout == CheckoutKind.SelfService) lane.ServiceLeft += ApproveAgeRestricted(c);
             return;
         }
 
@@ -879,7 +1043,13 @@ public sealed class CustomerSystem
 
         long total = c.BasketValuePence;
         _finance.Earn(LedgerCategory.Sales, total);
-        foreach (BasketLine line in c.BasketLines) _finance.Today.CostOfSales += line.Qty * _stock.CostPrice(line.Product);
+        foreach (BasketLine line in c.BasketLines)
+        {
+            _finance.Today.CostOfSales += line.Qty * _stock.CostPrice(line.Product);
+            _stock.RecordSale(line.Product, line.Qty);
+        }
+
+        if (c.HasCard) Today.CardSalesPence += total;
         _finance.Today.Transactions++;
         _finance.Today.UnitsSold += c.BasketUnits;
         Today.Served++;
@@ -905,6 +1075,34 @@ public sealed class CustomerSystem
         c.BasketUnits = 0;
         Paid?.Invoke(c, total);
         Leave(c);
+    }
+
+    /// <summary>
+    /// Alcohol at a self-service till needs a member of staff to approve it. With somebody on the floor it
+    /// takes half a minute; with nobody, the drinks are left behind. Returns the extra minutes.
+    /// </summary>
+    private double ApproveAgeRestricted(Customer c)
+    {
+        bool any = false;
+        foreach (BasketLine line in c.BasketLines)
+            if (_ageRestricted[_catalog[line.Product].Department]) any = true;
+        if (!any) return 0;
+        if (StaffOnFloor > 0) return 0.5;
+
+        for (int i = c.BasketLines.Count - 1; i >= 0; i--)
+        {
+            BasketLine line = c.BasketLines[i];
+            if (!_ageRestricted[_catalog[line.Product].Department]) continue;
+            _stock.ReturnFromCustomer(line.Product, line.Qty);
+            c.BasketValuePence -= line.PricePence * line.Qty;
+            c.BasketUnits -= line.Qty;
+            c.BasketLines.RemoveAt(i);
+        }
+
+        Today.AgeRefusals++;
+        c.Satisfaction -= 10;
+        Think(c, "Nobody came to approve my drinks, so I left them.");
+        return 1.0;
     }
 
     /// <summary>Gives up: the basket is left behind and the customer walks out unhappy.</summary>

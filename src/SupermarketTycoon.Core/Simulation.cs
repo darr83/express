@@ -4,6 +4,8 @@ using System;
 using SupermarketTycoon.Core.Customers;
 using SupermarketTycoon.Core.Definitions;
 using SupermarketTycoon.Core.Navigation;
+using SupermarketTycoon.Core.Operations;
+using System.Collections.Generic;
 using SupermarketTycoon.Core.Staff;
 using SupermarketTycoon.Core.Economy;
 using SupermarketTycoon.Core.Stock;
@@ -31,6 +33,15 @@ public sealed record GameSettings
 
     /// <summary>Sandbox option: stock ordered arrives in the warehouse at once.</summary>
     public bool InstantDeliveries { get; init; }
+
+    /// <summary>Sandbox option: turn off to have no shoplifters.</summary>
+    public bool Shoplifting { get; init; } = true;
+
+    /// <summary>Sandbox option: turn off to have equipment that never breaks down.</summary>
+    public bool Breakdowns { get; init; } = true;
+
+    /// <summary>Sandbox option: turn off to open any hours on a Sunday whatever the size of the store.</summary>
+    public bool SundayTradingRules { get; init; } = true;
 
     /// <summary>Seed for everything random in the game. The same seed and the same actions give the same game.</summary>
     public int Seed { get; init; } = 20270104;
@@ -64,7 +75,44 @@ public sealed class Simulation
         Staff = new StaffSystem(building, Nav, Stock, Finance, Clock, Customers, Settings.Seed);
         Market = new MarketSystem(registry.Products, Stock, Finance, Clock, Customers, Settings.Seed) { InstantDeliveries = Settings.InstantDeliveries };
         Staff.Market = Market;
+        Marketing = new MarketingSystem(Finance, Clock, Customers);
+        Research = new ResearchSystem(Finance);
+        Maintenance = new MaintenanceSystem(building, Stock, Finance, Clock, Customers, Settings.Seed) { Disabled = !Settings.Breakdowns };
+        Customers.SundayTradingRules = Settings.SundayTradingRules;
+        Shoplifting = Settings.Shoplifting;
+        Wire();
+    }
+
+    /// <summary>Connects the systems that affect one another and applies research and settings.</summary>
+    private void Wire()
+    {
+        Staff.Maintenance = Maintenance;
+        Stock.MadeInStore = p => Staff.BakeryRunning && StaffSystem.IsBakedInStore(Registry.Products, Registry.Products[p]);
+        Customers.Paid += (c, _) => Marketing.OnPaid(c);
+        Market.ExternalDemand = () => Marketing.DemandFactor * Time.Calendar.For(Clock.Date).DemandFactor;
+        Marketing.Changed += Market.RefreshDemand;
+        Research.Finished += _ => ApplyModifiers();
+        Staff.TeamChanged += ApplyModifiers;
         Clock.DayStarted += OnDayStarted;
+        ApplyModifiers();
+    }
+
+    /// <summary>Sandbox option: shoplifters exist.</summary>
+    public bool Shoplifting { get; set; }
+
+    /// <summary>Pushes research, settings and staffing into the numbers the other systems read.</summary>
+    public void ApplyModifiers()
+    {
+        Customers.TheftChance = Shoplifting ? 0.012 * (Research.Has("loss_prevention") ? 0.6 : 1.0) : 0.0;
+        Customers.CheckoutSpeedBonus = Research.Has("fast_checkouts") ? 1.15 : 1.0;
+        Customers.ScanAsYouShopShare = Research.Has("scan_as_you_shop") ? 0.25 : 0.0;
+        Marketing.LoyaltyBonus = Research.Has("loyalty_analytics") ? 0.25 : 0.0;
+        Customers.CardShare = Marketing.CardShare;
+        bool technician = false;
+        foreach (Employee e in Staff.Employees)
+            if (e.Role == StaffRole.Maintenance) technician = true;
+        Maintenance.BreakdownFactor = (Research.Has("preventive_maintenance") ? 0.5 : 1.0) * (technician ? 0.6 : 1.0);
+        Market.RefreshDemand();
     }
 
     /// <summary>
@@ -100,7 +148,19 @@ public sealed class Simulation
         Market = new MarketSystem(Registry.Products, Stock, Finance, Clock, Customers, Settings.Seed + Clock.Day + 1);
         Market.Adopt(previous.Market);
         Staff.Market = Market;
-        Clock.DayStarted += OnDayStarted;
+        Marketing = new MarketingSystem(Finance, Clock, Customers);
+        var running = new List<(string, int)>();
+        foreach (ActiveCampaign c in previous.Marketing.Campaigns) running.Add((c.Def.Id, c.EndDay));
+        Marketing.Restore(previous.Marketing.LoyaltyScheme, previous.Marketing.Members, running);
+        Research = previous.Research;
+        Maintenance = new MaintenanceSystem(building, Stock, Finance, Clock, Customers, Settings.Seed + Clock.Day + 1) { Disabled = previous.Maintenance.Disabled };
+        var broken = new List<(int, double, double, bool)>();
+        foreach (Breakdown b in previous.Maintenance.Broken.Values) broken.Add((b.ObjectId, b.Since, b.EngineerDueAt, b.Spoiled));
+        Maintenance.Restore(broken);
+        Customers.SundayTradingRules = previous.Customers.SundayTradingRules;
+        Shoplifting = previous.Shoplifting;
+        _autoOrderDay = previous._autoOrderDay;
+        Wire();
     }
 
     public GameSettings Settings { get; }
@@ -111,9 +171,54 @@ public sealed class Simulation
     public CustomerSystem Customers { get; }
     public StaffSystem Staff { get; }
     public MarketSystem Market { get; }
+    public MarketingSystem Marketing { get; }
+    public ResearchSystem Research { get; }
+    public MaintenanceSystem Maintenance { get; }
+    private int _autoOrderDay = -1;
 
     /// <summary>The bills for one day at the store as it stands.</summary>
-    public DailyOverheads Overheads => DailyOverheads.For(Building);
+    public DailyOverheads Overheads => DailyOverheads.For(Building, Research.Has("efficient_cooling") ? 0.7 : 1.0);
+
+    /// <summary>What the automatic reordering bought this morning, for the news line: cases and cost.</summary>
+    public event Action<int, long>? AutoOrdered;
+
+    /// <summary>Everything that wants the player's attention now, most urgent first.</summary>
+    public List<string> Alerts()
+    {
+        var alerts = new List<string>();
+        if (Finance.Balance < -Finance.OverdraftLimitPence)
+            alerts.Add($"Beyond the overdraft limit: {Finance.DaysToBankruptcy - Finance.DaysOverLimit} midnights until the bank calls in the debt");
+        else if (Finance.Balance < 0) alerts.Add("The bank account is overdrawn");
+        foreach (Breakdown b in Maintenance.Broken.Values)
+        {
+            if (!Building.Objects.TryGetValue(b.ObjectId, out PlacedObject? o)) continue;
+            string name = Building.DefOf(o).DisplayName;
+            alerts.Add(b.EngineerDueAt >= 0 ? $"{name} has broken down: an engineer is on the way"
+                : b.TechnicianId != 0 ? $"{name} has broken down: your technician is mending it"
+                : $"{name} has broken down" + (Building.DefOf(o).Temperature != TemperatureClass.Ambient && !b.Spoiled ? " and its stock will spoil" : ""));
+        }
+
+        if (Customers.Status == TradingStatus.NoCheckout) alerts.Add(Customers.Lanes.Count == 0 ? "There is no checkout" : "No checkout is open: staffed tills need a cashier");
+        if (Customers.Status == TradingStatus.NoWayIn) alerts.Add("Customers cannot get in from the edge of the plot");
+        if (Customers.ClosedByLawToday) alerts.Add($"Closed by law today ({Time.Calendar.For(Clock.Date).Name}): large stores may not open");
+        if (Customers.UnstaffedCounters.Count > 0 && Customers.IsOpenNow) alerts.Add($"{Customers.UnstaffedCounters.Count} serve-over {(Customers.UnstaffedCounters.Count == 1 ? "counter has" : "counters have")} nobody serving");
+        int empty = 0, ranged = 0;
+        for (int i = 0; i < Registry.Products.Count; i++)
+        {
+            if (!Stock.IsRanged(i)) continue;
+            ranged++;
+            if (Stock.ShelfUnits(i) == 0) empty++;
+        }
+
+        if (ranged > 0 && empty * 5 >= ranged) alerts.Add($"{empty} of {ranged} products have sold out on the shelves");
+        if (Stock.TotalGoodsInUnits > 0 && !Market.LorryPresent) alerts.Add($"{Stock.TotalGoodsInUnits} units are waiting at the delivery point");
+        if (Customers.Cleanliness < 50) alerts.Add("The store is dirty: hire a cleaner");
+        if (Customers.Today.StolenUnits >= 20 && !Customers.GuardOnDuty) alerts.Add($"{Customers.Today.StolenUnits} units have been stolen today and there is no security guard");
+        foreach (Employee e in Staff.Employees)
+            if (e.Morale < 25) alerts.Add($"{e.Name} is very unhappy and may resign");
+        return alerts;
+    }
+
 
     /// <summary>
     /// Advances the whole simulation by a slice of real time, scaled by the game speed. Called once per
@@ -136,6 +241,14 @@ public sealed class Simulation
             minutes -= slice;
             Clock.AdvanceMinutes(slice);
             Market.Update(slice);
+            Maintenance.Update(slice);
+            if (_autoOrderDay != Clock.Day && Clock.Hour >= 5 && Research.Has("auto_order"))
+            {
+                _autoOrderDay = Clock.Day;
+                (int cases, long cost, _) = Stock.OrderToFill();
+                if (cases > 0) AutoOrdered?.Invoke(cases, cost);
+            }
+
             Staff.Update(slice);
             Customers.Update(slice);
         }
@@ -149,9 +262,14 @@ public sealed class Simulation
         Finance.Spend(LedgerCategory.BusinessRates, bills.RatesPence);
         Finance.Spend(LedgerCategory.Utilities, bills.UtilitiesPence);
         Finance.Spend(LedgerCategory.Insurance, bills.InsurancePence);
+        Marketing.EndDay(Customers.Today, day);
+        Research.EndDay();
         Finance.EndDay();
         Finance.StartDay(day);
+        Stock.StartSalesDay(day);
         Market.StartDay(day);
+        Maintenance.StartDay();
+        Customers.ApplySundayLaw();
         Customers.StartDay();
         Staff.StartDay();
         Stock.RemoveExpired(day);

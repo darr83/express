@@ -1,6 +1,6 @@
 # Supermarket Tycoon: Development Status
 
-Last updated: 20 December 2026 · Current milestone: **4 (Customers) complete; Milestone 5 (Staff) next**
+Last updated: 21 December 2026 · Current milestone: **7 (Advanced systems) complete; Milestone 8 (Expansion and polish) next**
 
 ## Completed systems
 
@@ -119,9 +119,29 @@ Last updated: 20 December 2026 · Current milestone: **4 (Customers) complete; M
 * Save format version 4 adds suppliers, contracts, deliveries on the way, goods at the delivery point, events, news, competitors and loans. Older saves still load.
 * Tests: 91 unit tests; the play-through pays for the store it builds, orders from two suppliers, watches the same-day lorry arrive and the warehouse assistant put the load away, takes a loan, and sees the bills arrive at midnight.
 
+**Milestone 7: Advanced systems**
+
+* A new **Manage** screen (top bar) with five tabs: Needs attention, Opening hours, Offers and sales, Marketing, Research.
+* **Alerts.** A button on the top bar counts what needs you (overdraft, breakdowns, no open checkout, unstaffed counters, sold-out shelves, deliveries waiting outside, a dirty store, theft with no guard, unhappy staff) and opens the list.
+* **Calendar and opening hours.** The game knows the British year: bank holidays, Easter, Christmas, Valentine's Day, Mother's Day, Halloween, Bonfire Night and more, each with its effect on footfall. Opening and closing hours for Monday to Saturday and for Sunday can be changed. With Sunday trading rules on, a store over 280 m² may open six hours on Sunday between 10:00 and 18:00 and must close on Easter Sunday and Christmas Day; small stores are exempt. The rules can be switched off.
+* **Offers.** Any product can go on 10% off, 25% off, half-price clearance, 3 for 2, buy one get one free or a loyalty-card price. Offers pull more shoppers to the product and customers really take the free units.
+* **Sales analysis.** Every sale is recorded per product: sold today, the last seven days and all time. The Offers and sales tab lists everything on your shelves with cost, price, recommended price, what customers pay on offer, margin after the offer and seven-day profit.
+* **Marketing.** Four advertising campaigns (social media, leaflets, local newspaper, local radio) raise footfall while they run, with diminishing returns when combined.
+* **Loyalty card.** Satisfied customers sign up; card holders visit more, earn 1% back in points (a marketing cost at midnight) and get loyalty prices.
+* **Research.** Seven projects, one at a time: automatic reordering at 05:00, faster checkouts, efficient refrigeration (30% off cooling bills), scan as you shop, loss prevention, preventive maintenance, loyalty analytics.
+* **Serve-over counters.** Meat, fish and deli counters now hold stock, sell at a premium pull, and only serve while their butcher, fishmonger or deli assistant stands behind them.
+* **In-store bakery.** A baker at an oven bakes whatever short-life bakery lines the shelves are short of, in batches of 24 every half hour, for about a third of the wholesale cost.
+* **Security and theft.** A few customers walk out without paying; the loss is booked as waste. A security guard on duty stops three in four. Shoplifting can be switched off.
+* **Age checks.** Alcohol at a self-service till needs a member of staff nearby to approve it, or the sale is refused.
+* **Maintenance.** Tills, chillers, freezers and ovens break down now and then. A broken till closes; a broken chiller or freezer spoils its stock after three hours. A red "Out of order" marker hangs over broken equipment. Call an engineer (£180, two hours) or hire a maintenance technician who mends things for nothing. Breakdowns can be switched off.
+* **Staff.** Six new jobs: baker, butcher, fishmonger, deli assistant, security guard, maintenance technician. Good staff with a week's service can be promoted to senior (12% more pay, more skill, better morale). Staff book holidays a few days ahead and are away, paid, until they return.
+* News lines for breakdowns, repairs, spoiled stock, holidays, finished research and automatic orders.
+* Save format version 5 adds offers, sales history, the loyalty scheme, campaigns, research, breakdowns, the sandbox rule switches, seniority and holidays. Older saves still load.
+* Tests: 103 unit tests; the play-through staffs a meat counter, bakes, runs offers, a campaign, the loyalty card and research, breaks a chiller and has it mended.
+
 ## In progress
 
-Nothing. Milestone 7 (Advanced systems) is next.
+Nothing. Milestone 8 (Expansion and polish) is next.
 
 ## Outstanding bugs
 
@@ -129,25 +149,27 @@ None known.
 
 ## Known limitations
 
-* Automated testing runs on Linux with a software renderer. Each milestone is play-tested on Windows by Darren; Milestones 3 to 6 have not had that play-test yet.
+* Automated testing runs on Linux with a software renderer. Each milestone is play-tested on Windows by Darren; Milestones 3 to 7 have not had that play-test yet.
 * All models are generated placeholders: correct size and proportions, flat colours, no textures. Hand-modelled art replaces them file by file.
 * Floors and walls are flat colours rather than textured materials.
 * Single-storey only.
 * Multi-select and copy and paste cover equipment only. To copy floors, walls, doors and windows as well, save a blueprint.
 * The blueprint preview shows the outline, walls and equipment but only checks the plot edge and existing equipment; any other clash is reported when you click.
 * A new store has no staff. Until you hire a cashier only self-service checkouts work, and until you hire a shelf stacker nothing moves from the warehouse to the shelves.
-* Seven staff roles (bakery, butcher, fishmonger, deli, security, maintenance, driver) cannot be hired yet; each arrives with its system in Milestone 7. Holidays and promotions to a higher grade come in Milestone 7.
+* Drivers cannot be hired yet; they arrive with home delivery in Milestone 8.
 * Staff cannot be clicked on the shop floor yet; everything about them is on the staff screen. They are placeholder figures like customers.
 * Customers walk through one another, and several can stand on the same spot at a shelf (they are drawn slightly apart). Proper personal space comes with the performance and polish work.
 * Customers go anywhere a door leads, including the stock room if there are stocked shelves in it. Zones will restrict them in the polish milestone.
 * Customers who are in the store when you save are not in the save; their baskets go back into stock. Loading starts with an empty shop floor.
-* Customers are plain placeholder figures with no animation, trolleys or baskets beyond a coloured box. Loyalty, complaints, age checks at self-service and scan-as-you-shop come in later milestones.
-* Opening hours are fixed for now. Changing them, and the Sunday trading toggle, come with the calendar in Milestone 7.
-* The lorry appears and leaves without driving in, and goods wait at the delivery point without spoiling. Chilled goods left outside will matter once maintenance and temperature are simulated in Milestone 7.
+* Customers are plain placeholder figures with no animation, trolleys or baskets beyond a coloured box. Formal complaints are not modelled beyond what customers say and the reputation score.
+* Opening hours are in whole hours, one set for Monday to Saturday and one for Sunday.
+* The lorry appears and leaves without driving in, and goods wait at the delivery point without spoiling.
 * Suppliers and events are defined in code (`Economy/Market.cs`), not yet in data files.
 * Competitors are a price level and a quality rating; they have no stores on a map.
 * Repainting a wall face or changing a floor finish charges only the difference in price. Zones and blueprints of things you cannot afford are refused whole.
-* Promotions, loyalty cards, marketing and research are not in yet (Milestone 7).
+* Offers are set product by product on the Manage screen; there is no multi-select or scheduled end date. Campaigns, research projects and the calendar are defined in code, not yet in data files.
+* Shoplifters are ordinary customers who leave without paying; there is no chase or CCTV equipment. The guard works anywhere in the store.
+* Fish and deli counters work like the meat counter. Prep tables and mixers are still decorative, and baking needs only a baker and an oven.
 * Product packs are plain coloured boxes with placeholder colours. Eye-level and end-of-aisle sales effects, promotions and the pricing analysis screen come with customers and the economy.
 * Moving a shelf unit keeps its stock on it. Deleting one returns the stock to the warehouse even if storage is full.
 * Zones are labels for now. They start to matter with customers and staff (who may go where) in Milestones 4 and 5.
@@ -155,7 +177,7 @@ None known.
 * The clipboard is kept only while the game is running.
 * Every new game starts on a 48 × 32 m plot, which can then be expanded. A choice of starting plot arrives with the sandbox settings.
 * Expanding the plot cannot be undone and clears the undo history.
-* Bakery ovens, counters, checkouts and the staff and customer facilities can be placed but do nothing yet. Each becomes functional in the milestone that needs it.
+* Staff rooms, lockers, offices and customer facilities can be placed but do nothing yet.
 * A partition between two indoor rooms is centred on its grid line, so it takes 6 cm from each room.
 * Saves made before the equipment was resized (20 December) lose their equipment on loading, because the item ids changed.
 * The belted checkout has no rear access zone, so a cashier position can be walled in. Such a till simply never opens.
@@ -166,7 +188,7 @@ None known.
 
 ## Next development milestone
 
-**Milestone 7: Advanced systems.** The calendar with editable opening hours and Sunday trading; promotions and loyalty; the in-store bakery and the serve-over counters with their staff; security and theft; maintenance and breakdowns; marketing and research.
+**Milestone 8: Expansion and polish.** The sandbox settings screen for a new game (starting money, plot size, unlimited money, free construction and the rule switches), customers kept to the sales floor by zones and given personal space, home delivery with drivers, sound, performance work for very large stores, and a Windows export.
 
 ## How to run
 

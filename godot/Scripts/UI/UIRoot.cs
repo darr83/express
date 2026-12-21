@@ -56,6 +56,14 @@ public partial class UIRoot : CanvasLayer
     private Label _toastText = null!;
     private double _toastLeft;
     private ConfirmationDialog _bankrupt = null!;
+    private ManageWindow _manage = null!;
+    private Button _alerts = null!;
+    private double _alertsIn;
+
+    public ManageWindow Manage => _manage;
+
+    /// <summary>The text on the alerts button (for automated tests).</summary>
+    public string AlertsText => _alerts.Text;
 
     public MarketWindow Market => _market;
     public FinanceWindow Finance => _finance;
@@ -104,6 +112,10 @@ public partial class UIRoot : CanvasLayer
         _finance = new FinanceWindow { Name = "FinanceWindow" };
         _root.AddChild(_finance);
         _finance.Setup();
+
+        _manage = new ManageWindow { Name = "ManageWindow" };
+        _root.AddChild(_manage);
+        _manage.Setup();
 
         // News and alerts appear briefly above the hint bar.
         _toast = new PanelContainer { Name = "Toast", Visible = false, MouseFilter = Control.MouseFilterEnum.Ignore };
@@ -183,6 +195,14 @@ public partial class UIRoot : CanvasLayer
         _staff.Bind(sim);
         _market.Bind(sim);
         _finance.Bind(sim);
+        _manage.Bind(sim);
+        _alertsIn = 0;
+        _sim.Maintenance.BrokeDown += OnBrokeDown;
+        _sim.Maintenance.Repaired += OnRepaired;
+        _sim.Maintenance.StockSpoiled += OnSpoiled;
+        _sim.Staff.HolidayBooked += OnHoliday;
+        _sim.Research.Finished += OnResearch;
+        _sim.AutoOrdered += OnAutoOrdered;
         _sim.Market.NewsAdded += OnNews;
         _sim.Market.DeliveryArrived += OnDelivery;
         _sim.Finance.WentBankrupt += OnBankrupt;
@@ -203,7 +223,30 @@ public partial class UIRoot : CanvasLayer
         _sim.Market.NewsAdded -= OnNews;
         _sim.Market.DeliveryArrived -= OnDelivery;
         _sim.Finance.WentBankrupt -= OnBankrupt;
+        _sim.Maintenance.BrokeDown -= OnBrokeDown;
+        _sim.Maintenance.Repaired -= OnRepaired;
+        _sim.Maintenance.StockSpoiled -= OnSpoiled;
+        _sim.Staff.HolidayBooked -= OnHoliday;
+        _sim.Research.Finished -= OnResearch;
+        _sim.AutoOrdered -= OnAutoOrdered;
     }
+
+    private string NameOf(int objectId) =>
+        _sim.Building.Objects.TryGetValue(objectId, out PlacedObject? o) ? _sim.Building.DefOf(o).DisplayName : "Some equipment";
+
+    private void OnBrokeDown(int id) => Toast($"{NameOf(id)} has broken down. Open Manage to call an engineer, or leave it to your technician.", true);
+
+    private void OnRepaired(int id) => Toast($"{NameOf(id)} is working again.", false);
+
+    private void OnSpoiled(int id, int units) => Toast($"{units} units have spoiled in the broken {NameOf(id).ToLowerInvariant()} and been thrown away.", true);
+
+    private void OnHoliday(Core.Staff.Employee e) =>
+        Toast($"{e.Name} has booked a holiday from {Core.Time.GameClock.StartDate.AddDays(e.HolidayFromDay).ToString("ddd d MMM", System.Globalization.CultureInfo.InvariantCulture)} " +
+              $"to {Core.Time.GameClock.StartDate.AddDays(e.HolidayUntilDay).ToString("ddd d MMM", System.Globalization.CultureInfo.InvariantCulture)}.", false);
+
+    private void OnResearch(Core.Economy.ResearchDef def) => Toast($"Research finished: {def.Name}.", false);
+
+    private void OnAutoOrdered(int cases, long cost) => Toast($"Automatic reordering has ordered {cases} cases for {Core.Economy.Finance.Format(cost)}.", false);
 
     private void OnNews(Core.Economy.NewsItem item) => Toast(item.Text, item.Bad);
 
@@ -273,6 +316,8 @@ public partial class UIRoot : CanvasLayer
         hud.AddChild(new Control { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, MouseFilter = Control.MouseFilterEnum.Ignore });
         _trade = new Label { MouseFilter = Control.MouseFilterEnum.Ignore };
         hud.AddChild(_trade);
+        _alerts = MakeButton("No alerts", "What needs your attention", () => _manage.Open(0));
+        hud.AddChild(_alerts);
         // Second row: file, editing and view controls.
         var row = new HBoxContainer();
         row.AddThemeConstantOverride("separation", 8);
@@ -330,6 +375,11 @@ public partial class UIRoot : CanvasLayer
             if (_finance.Visible) _finance.Visible = false;
             else _finance.Open();
         }));
+        row.AddChild(MakeButton("Manage", "Alerts and repairs, opening hours, offers and sales, marketing, the loyalty card and research", () =>
+        {
+            if (_manage.Visible) _manage.Visible = false;
+            else _manage.Open();
+        }));
     }
 
     public void RefreshViewButtons()
@@ -363,6 +413,16 @@ public partial class UIRoot : CanvasLayer
         }
 
         RefreshHud();
+        _alertsIn -= delta;
+        if (_alertsIn <= 0)
+        {
+            _alertsIn = 1.0;
+            System.Collections.Generic.List<string> alerts = _sim.Alerts();
+            _alerts.Text = alerts.Count == 0 ? "No alerts" : alerts.Count == 1 ? "1 alert" : $"{alerts.Count} alerts";
+            _alerts.TooltipText = alerts.Count == 0 ? "Nothing needs your attention" : string.Join("\n", alerts);
+            _alerts.AddThemeColorOverride("font_color", alerts.Count == 0 ? new Color(1, 1, 1, 0.7f) : new Color("#ffd866"));
+        }
+
         _fixture.ShowFor(_main.Build.Tool is Build.SelectTool { Selection.Count: 1 } select ? select.Selection[0] : 0);
         if (!_statsDirty) return;
         _statsDirty = false;
@@ -374,8 +434,8 @@ public partial class UIRoot : CanvasLayer
         int windows = 0;
         foreach (PlacedOpening o in b.Openings.Values)
             if (b.DefOf(o).Kind == OpeningKind.Window) windows++;
-        _stats.Text = $"Plot {b.WidthTiles} × {b.DepthTiles} m   Floor {floor} m²   Items {b.Objects.Count}";
-        _stats.TooltipText = $"{b.Openings.Count - windows} doors, {windows} windows. Building and equipment cost {Core.Economy.Finance.Format(Core.Economy.BuildingValue.Of(b))}.";
+        _stats.Text = $"Plot {b.WidthTiles} × {b.DepthTiles} m   Floor {floor} m²";
+        _stats.TooltipText = $"{b.Objects.Count} items, {b.Openings.Count - windows} doors, {windows} windows. Building and equipment cost {Core.Economy.Finance.Format(Core.Economy.BuildingValue.Of(b))}.";
         _stats.MouseFilter = Control.MouseFilterEnum.Stop;
     }
 
