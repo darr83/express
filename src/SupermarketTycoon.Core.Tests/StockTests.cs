@@ -18,8 +18,8 @@ public class ProductCatalogTests
     public void ProductsAreIndexedByDepartmentAndSubgroup()
     {
         ProductCatalog c = TestWorld.Registry().Products;
-        Assert.Equal(2, c.Departments.Count);
-        Assert.Equal(4, c.Count);
+        Assert.Equal(4, c.Departments.Count);
+        Assert.Equal(6, c.Count);
         int cola = c.IndexOf("cola_can");
         Assert.Equal("Cola", c.Subgroups[c[cola].Subgroup].Name);
         Assert.Equal(2, c.Subgroups[c[cola].Subgroup].Products.Count);

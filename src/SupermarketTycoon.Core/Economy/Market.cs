@@ -310,6 +310,9 @@ public sealed class MarketSystem
     /// <summary>The store's prices against recommended prices across everything on its shelves (1 = recommended).</summary>
     public double PlayerPriceIndex { get; private set; } = 1.0;
 
+    /// <summary>Footfall from outside the market itself: advertising, loyalty and the calendar.</summary>
+    public Func<double>? ExternalDemand { get; set; }
+
     /// <summary>Raised when a delivery is unloaded at the store.</summary>
     public event Action<Delivery>? DeliveryArrived;
 
@@ -728,7 +731,7 @@ public sealed class MarketSystem
         // Reputation already drives arrivals, so only price is compared here.
         double priced = Attraction(0.5, PlayerPriceIndex), usual = Attraction(0.5, 1.0);
         double competition = Math.Pow(priced / (priced + rivals) / (usual / (usual + rivalsUsual)), 0.6);
-        _customers.DemandFactor = Math.Clamp(competition, 0.6, 1.5) * EventDemandFactor();
+        _customers.DemandFactor = Math.Clamp(competition, 0.6, 1.5) * EventDemandFactor() * (ExternalDemand?.Invoke() ?? 1.0);
     }
 
     private void AddNews(string text, bool bad)

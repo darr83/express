@@ -617,7 +617,7 @@ The Core library cannot see Godot `Resource`s, so at startup the bridge converts
 
 ---
 
-## 12. What exists today (Milestones 1 to 6)
+## 12. What exists today (Milestones 1 to 7)
 
 ### Core library (`src/SupermarketTycoon.Core`, no Godot reference)
 
@@ -739,7 +739,7 @@ Gzip-compressed JSON: `formatVersion`, `meta` (name, time, counts) and `building
 
 ### Testing
 
-* `dotnet test src/SupermarketTycoon.Core.Tests`: 69 unit tests on the Core library.
+* `dotnet test src/SupermarketTycoon.Core.Tests`: 103 unit tests on the Core library.
 * `godot --path godot -- --smoke-test [--screenshots=<folder>]`: runs the real game, drives it with mouse and keyboard events and through the tools, saves, reloads, and exits 0 or 1.
 
 ### Staff (Milestone 5)
@@ -764,3 +764,17 @@ Gzip-compressed JSON: `formatVersion`, `meta` (name, time, counts) and `building
 * **Profit.** `DayLedger.CostOfSales` is added at the till, so `NetProfit` is sales less the cost of what was sold less running costs. Stock purchases, construction and loan capital are cash movements only.
 * **Footfall.** `MarketSystem.RefreshDemand` compares the store's price index with the competitors' and multiplies in event effects; the result is `CustomerSystem.DemandFactor`, one multiplier on arrivals.
 * Save format 4 stores a `MarketSnapshot` (ids, not indices), loans, and goods-in lots.
+
+### Advanced systems (Milestone 7)
+
+New Core classes: `MarketingSystem`, `CampaignDef`, `ResearchSystem`, `ResearchDef` (`Economy/Marketing.cs`); `MaintenanceSystem`, `Breakdown` (`Operations/Maintenance.cs`); `Calendar`, `CalendarDay` (`Time/Calendar.cs`); `Promotion`, `PromotionInfo` (`Stock/StoreStock.cs`). New Godot classes: `UI/ManageWindow.cs`, `Views/BreakdownView.cs`.
+
+* **Systems talk through plain properties, wired in one place.** `Simulation.Wire` connects events, and `Simulation.ApplyModifiers` pushes research, settings and staffing into numbers the other systems read (`CustomerSystem.TheftChance`, `CheckoutSpeedBonus`, `ScanAsYouShopShare`, `CardShare`; `MaintenanceSystem.BreakdownFactor`). Nothing in `CustomerSystem` knows research exists.
+* **Footfall is still one multiplier.** `MarketSystem.RefreshDemand` multiplies in `ExternalDemand`, which `Simulation` sets to marketing × the calendar day's factor.
+* **Offers live with prices.** `StoreStock.SellingPrice(product, hasCard)` is the price everything charges; `PromotionInfo.Pull` scales how strongly a product attracts a shopper. Multi-buys are taken at the shelf (`CustomerSystem.TakeOfferExtras`) as zero-price basket lines, so stock, cost of sales and the sales history all stay right.
+* **Sales history** is a seven-slot ring per product in `StoreStock`, indexed by day modulo 7 and cleared for the new day at midnight, plus an all-time total.
+* **Staffed fixtures.** `EquipmentDef.ServedBy` names the role a fixture needs. `StaffSystem.WorkPost` sends that role to stand at the fixture's rear access cell; `StaffSystem.UpdateFloor` tells `CustomerSystem` which counters have nobody (`UnstaffedCounters`), how many staff are about (age checks) and whether a guard is on duty.
+* **Breakdowns.** `MaintenanceSystem` holds the broken set. `CustomerSystem.OutOfOrder` is the same set, so customers skip broken fixtures and lanes; refrigeration left broken for 180 minutes calls `StoreStock.SpoilFixture`. A technician (`StaffSystem.WorkRepairs`) or a paid engineer calls `Repair`.
+* **The law.** `CustomerSystem.ApplySundayLaw` clamps Sunday hours for large stores and `ClosedByLawToday` keeps the doors shut on Easter Sunday and Christmas Day.
+* **Alerts.** `Simulation.Alerts()` builds the list on demand from the state of every system; the top bar and the Manage screen both read it.
+* Save format 5 stores all of the above by id.

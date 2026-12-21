@@ -6,6 +6,7 @@ using SupermarketTycoon.Core.Customers;
 using SupermarketTycoon.Core.Definitions;
 using SupermarketTycoon.Core.Economy;
 using SupermarketTycoon.Core.Navigation;
+using SupermarketTycoon.Core.Products;
 using SupermarketTycoon.Core.Stock;
 using SupermarketTycoon.Core.Time;
 
@@ -37,6 +38,7 @@ public enum StaffState
     Leaving,
     OffSick,
     Training,
+    OnHoliday,
 }
 
 /// <summary>What a job is called, what it pays and whether there is work for it yet.</summary>
@@ -49,12 +51,12 @@ public sealed record RoleInfo(StaffRole Role, string Name, string Does, int Mark
         new RoleInfo(StaffRole.Cleaner, "Cleaner", "Keeps the store clean. A dirty store loses customers' goodwill.", 1200, true),
         new RoleInfo(StaffRole.Manager, "Manager", "Everyone on shift works faster and is happier with a manager in.", 1850, true),
         new RoleInfo(StaffRole.WarehouseAssistant, "Warehouse assistant", "Takes deliveries off the lorry and puts them away in the warehouse.", 1230, true),
-        new RoleInfo(StaffRole.Baker, "Baker", "Bakes bread and pastries in the in-store bakery.", 1320, false),
-        new RoleInfo(StaffRole.Butcher, "Butcher", "Prepares and serves at the meat counter.", 1380, false),
-        new RoleInfo(StaffRole.Fishmonger, "Fishmonger", "Prepares and serves at the fish counter.", 1380, false),
-        new RoleInfo(StaffRole.DeliAssistant, "Deli assistant", "Serves at the deli counter.", 1240, false),
-        new RoleInfo(StaffRole.Security, "Security guard", "Deters shoplifters.", 1300, false),
-        new RoleInfo(StaffRole.Maintenance, "Maintenance technician", "Repairs equipment.", 1500, false),
+        new RoleInfo(StaffRole.Baker, "Baker", "Works a bakery oven, baking the fresh bread and pastries you sell for a third of what they cost to buy in.", 1320, true),
+        new RoleInfo(StaffRole.Butcher, "Butcher", "Serves at a fresh meat counter. The counter only sells with a butcher behind it.", 1380, true),
+        new RoleInfo(StaffRole.Fishmonger, "Fishmonger", "Serves at a fresh fish counter. The counter only sells with a fishmonger behind it.", 1380, true),
+        new RoleInfo(StaffRole.DeliAssistant, "Deli assistant", "Serves at a deli counter. The counter only sells with an assistant behind it.", 1240, true),
+        new RoleInfo(StaffRole.Security, "Security guard", "Stops three shoplifters in four at the door.", 1300, true),
+        new RoleInfo(StaffRole.Maintenance, "Maintenance technician", "Mends broken chillers, freezers, tills and ovens, and keeps them from failing so often.", 1500, true),
         new RoleInfo(StaffRole.Driver, "Delivery driver", "Drives home deliveries.", 1350, false),
     };
 
@@ -97,6 +99,9 @@ public sealed class Employee
     internal double WorkedSinceBreak;
     internal StackerJob? Job;
     internal HaulJob? Haul;
+    internal double BakeTimer;
+    internal double RepairTimer = -1;
+    internal int RepairId;
     internal double IdleTime;
     internal int SickRollDay = -1;
 
@@ -142,6 +147,19 @@ public sealed class Employee
     public int TrainingUntilDay { get; internal set; } = -1;
 
     /// <summary>Units being carried to a shelf.</summary>
+    /// <summary>The counter or oven this person works at, or 0.</summary>
+    public int PostId { get; internal set; }
+
+    /// <summary>True once promoted to the senior grade.</summary>
+    public bool Senior { get; internal set; }
+
+    /// <summary>First and last day of booked holiday, or -1.</summary>
+    public int HolidayFromDay { get; internal set; } = -1;
+    public int HolidayUntilDay { get; internal set; } = -1;
+
+    /// <summary>The job title, with the grade.</summary>
+    public string Title => Senior ? "Senior " + RoleInfo.Of(Role).Name.ToLowerInvariant() : RoleInfo.Of(Role).Name;
+
     public int CarriedUnits => (Job?.Units ?? 0) + (Haul?.Units ?? 0);
 
     /// <summary>What they are doing, in plain words.</summary>
@@ -204,6 +222,14 @@ public sealed class StaffSystem
     public const double BreakMinutes = 30;
     public const double WalkSpeed = 1.5;
     public const int TrainingCostPence = 150_00;
+
+    /// <summary>Units a baker turns out in one batch, how long a batch takes, and what the ingredients cost against buying the same thing in.</summary>
+    public const int BatchUnits = 24;
+    public const double BatchMinutes = 30;
+    public const double IngredientShare = 0.35;
+
+    /// <summary>What promotion to the senior grade adds to pay.</summary>
+    public const double PromotionRaise = 0.12;
     public const int ApplicantsPerRole = 3;
 
     private readonly BuildingModel _building;
@@ -249,6 +275,15 @@ public sealed class StaffSystem
         }
     }
 
+    /// <summary>Breakdowns, for the maintenance technician. Set by the simulation.</summary>
+    public Operations.MaintenanceSystem? Maintenance { get; set; }
+
+    /// <summary>Units baked in the store since the day began.</summary>
+    public int BakedUnitsToday { get; private set; }
+
+    /// <summary>Raised when someone books a holiday.</summary>
+    public event Action<Employee>? HolidayBooked;
+
     /// <summary>The market, for the delivery lorry. Set by the simulation.</summary>
     public MarketSystem? Market { get; set; }
 
@@ -290,9 +325,11 @@ public sealed class StaffSystem
     {
         StackedUnitsToday = 0;
         PutAwayUnitsToday = 0;
+        BakedUnitsToday = 0;
         RefreshApplicants();
         foreach (Employee e in _employees)
         {
+            UpdateHoliday(e);
             if (e.State == StaffState.OffSick) SetOffDuty(e);
             if (e.State == StaffState.Training && _clock.Day > e.TrainingUntilDay)
             {
@@ -454,6 +491,74 @@ public sealed class StaffSystem
     /// Sends someone on a course: it costs money, they are away for the rest of today and tomorrow, and
     /// they come back more skilled. False if there is not enough money or they are already fully skilled.
     /// </summary>
+    /// <summary>True if the person can be promoted: a week's service, reasonable skill and not senior already.</summary>
+    public bool CanPromote(Employee e) => !e.Senior && e.Skill >= 0.5 && _clock.Day - e.HiredOnDay >= 7;
+
+    /// <summary>Promotes someone to the senior grade: more pay, more skill and a lift in morale.</summary>
+    public bool Promote(int employeeId)
+    {
+        Employee? e = Find(employeeId);
+        if (e is null || !CanPromote(e)) return false;
+        e.Senior = true;
+        e.WagePence = (int)Math.Round(e.WagePence * (1.0 + PromotionRaise));
+        e.Skill = Math.Min(1.0, e.Skill + 0.08);
+        e.Morale = Math.Min(100, e.Morale + 15);
+        TeamChanged?.Invoke();
+        return true;
+    }
+
+    /// <summary>
+    /// Holidays: now and then someone books a few days off, starting the day after tomorrow so cover can
+    /// be arranged. Holiday is paid at the usual hours.
+    /// </summary>
+    private void UpdateHoliday(Employee e)
+    {
+        int today = _clock.Day;
+        if (e.State == StaffState.OnHoliday && today > e.HolidayUntilDay)
+        {
+            e.HolidayFromDay = e.HolidayUntilDay = -1;
+            e.Morale = Math.Min(100, e.Morale + 8);
+            SetOffDuty(e);
+        }
+
+        if (e.HolidayFromDay >= 0 && today >= e.HolidayFromDay && today <= e.HolidayUntilDay)
+        {
+            if (e.State != StaffState.OnHoliday && e.State != StaffState.Training)
+            {
+                ReleaseWork(e);
+                e.State = StaffState.OnHoliday;
+                e.Activity = "On holiday";
+            }
+
+            if (e.State == StaffState.OnHoliday && e.WorksOn(_clock.DayOfWeek))
+            {
+                long pay = (long)Math.Round(e.WagePence * e.Shift.Hours);
+                _finance.Spend(LedgerCategory.Wages, pay);
+                e.WagesPaidPence += pay;
+            }
+
+            return;
+        }
+
+        if (e.HolidayFromDay >= 0 || today - e.HiredOnDay < 14 || _rng.NextDouble() >= 1.0 / 40.0) return;
+        e.HolidayFromDay = today + 2;
+        e.HolidayUntilDay = today + 2 + _rng.Next(2, 5);
+        HolidayBooked?.Invoke(e);
+        TeamChanged?.Invoke();
+    }
+
+    /// <summary>Books a holiday for someone (the same thing they do for themselves from time to time).</summary>
+    public bool BookHoliday(int employeeId, int fromDay, int days)
+    {
+        Employee? e = Find(employeeId);
+        if (e is null || e.HolidayFromDay >= 0 || days <= 0 || fromDay <= _clock.Day) return false;
+        e.HolidayFromDay = fromDay;
+        e.HolidayUntilDay = fromDay + days - 1;
+        HolidayBooked?.Invoke(e);
+        TeamChanged?.Invoke();
+        return true;
+    }
+
     public bool Train(int employeeId)
     {
         Employee? e = Find(employeeId);
@@ -499,6 +604,233 @@ public sealed class StaffSystem
         }
 
         UpdateLanes();
+        UpdateFloor();
+    }
+
+    /// <summary>Tells the customer side who is about: staff for age checks, a guard at the door, and which counters have nobody.</summary>
+    private void UpdateFloor()
+    {
+        int onFloor = 0;
+        bool guard = false, baker = false, oven = false;
+        foreach (Employee e in _employees)
+        {
+            if (e.Role == StaffRole.Baker) baker = true;
+            if (e.State != StaffState.Working) continue;
+            onFloor++;
+            if (e.Role == StaffRole.Security) guard = true;
+        }
+
+        _customers.StaffOnFloor = onFloor;
+        _customers.GuardOnDuty = guard;
+        _customers.UnstaffedCounters.Clear();
+        foreach (PlacedObject o in _building.Objects.Values)
+        {
+            EquipmentDef def = _building.DefOf(o);
+            if (def.ServedBy == nameof(StaffRole.Baker)) oven = true;
+            if (def.ServedBy.Length == 0 || !def.IsStockable) continue;
+            bool staffed = false;
+            foreach (Employee e in _employees)
+                if (e.PostId == o.Id && e.AtPost && e.State == StaffState.Working) staffed = true;
+            if (!staffed) _customers.UnstaffedCounters.Add(o.Id);
+        }
+
+        BakeryRunning = baker && oven;
+    }
+
+    /// <summary>True while the store employs a baker and has an oven: fresh bakery lines are then baked, not ordered.</summary>
+    public bool BakeryRunning { get; private set; }
+
+    // ------------------------------------------------------------------------------------------------
+    // Counters, the bakery and repairs
+    // ------------------------------------------------------------------------------------------------
+
+    /// <summary>Counter staff and bakers stand at a counter or oven of their own.</summary>
+    private void WorkPost(Employee e, double minutes)
+    {
+        string role = e.Role.ToString();
+        if (e.PostId != 0 && (!_building.Objects.TryGetValue(e.PostId, out PlacedObject? still) || _building.DefOf(still).ServedBy != role))
+        {
+            e.PostId = 0;
+            e.AtPost = false;
+        }
+
+        if (e.PostId == 0)
+        {
+            PlacedObject? best = null;
+            float bestDistance = float.MaxValue;
+            foreach (PlacedObject o in _building.Objects.Values)
+            {
+                if (_building.DefOf(o).ServedBy != role || PostCell(o, e) is null) continue;
+                bool taken = false;
+                foreach (Employee other in _employees)
+                    if (other != e && other.PostId == o.Id) taken = true;
+                if (taken) continue;
+                CellRect r = _building.FootprintOf(o);
+                float d = MathF.Abs(r.X * GridConstants.CellSize - e.X) + MathF.Abs(r.Z * GridConstants.CellSize - e.Z);
+                if (d >= bestDistance) continue;
+                bestDistance = d;
+                best = o;
+            }
+
+            if (best is null)
+            {
+                e.Activity = e.Role == StaffRole.Baker ? "There is no free oven to work at" : "There is no free counter to work at";
+                Wander(e, minutes);
+                return;
+            }
+
+            e.PostId = best.Id;
+            e.AtPost = false;
+            e.BakeTimer = BatchMinutes;
+        }
+
+        PlacedObject post = _building.Objects[e.PostId];
+        EquipmentDef def = _building.DefOf(post);
+        if (!e.AtPost)
+        {
+            NavCell? cell = PostCell(post, e);
+            e.Activity = $"Walking to the {def.DisplayName.ToLowerInvariant()}";
+            if (cell is null || Walk(e, cell.Value, minutes) == WalkResult.Stuck)
+            {
+                e.PostId = 0;
+                return;
+            }
+
+            if (NavCell.At(e.X, e.Z) != cell.Value) return;
+            e.AtPost = true;
+            FaceObject(e, post.Id);
+        }
+
+        if (e.Role != StaffRole.Baker)
+        {
+            e.Activity = $"Serving at the {def.DisplayName.ToLowerInvariant()}";
+            return;
+        }
+
+        if (Maintenance is not null && Maintenance.IsBroken(post.Id))
+        {
+            e.Activity = "The oven has broken down";
+            return;
+        }
+
+        e.Activity = "Baking";
+        e.BakeTimer -= minutes * SpeedFactor(e);
+        if (e.BakeTimer > 0) return;
+        e.BakeTimer = BatchMinutes;
+        Bake();
+    }
+
+    /// <summary>
+    /// Where its member of staff stands: behind a counter, and for anything else in front, behind or
+    /// beside it, whichever they can walk to from where they are.
+    /// </summary>
+    private NavCell? PostCell(PlacedObject o, Employee e)
+    {
+        var here = NavCell.At(e.X, e.Z);
+        NavCell? back = _customers.AccessCell(o.Id, back: true);
+        if (_building.DefOf(o).IsStockable) return CanWalk(here, back) ? back : null;
+        NavCell? front = _customers.AccessCell(o.Id, back: false);
+        if (CanWalk(here, front)) return front;
+        if (CanWalk(here, back)) return back;
+        NavCell? beside = AnyNeighbour(o);
+        return CanWalk(here, beside) ? beside : null;
+    }
+
+    private bool CanWalk(NavCell from, NavCell? to) => to is not null && _nav.FieldTo(to.Value) is { } field && field.Reaches(from);
+
+    /// <summary>
+    /// One batch from the oven: the fresh bakery line the shelves are shortest of. The ingredients cost a
+    /// third of buying it in, and it is at its best for two days.
+    /// </summary>
+    private void Bake()
+    {
+        ProductCatalog catalog = _stock.Catalog;
+        int best = -1, bestShort = 0;
+        for (int i = 0; i < catalog.Count; i++)
+        {
+            ProductDef p = catalog[i];
+            if (!IsBakedInStore(catalog, p) || !_stock.IsRanged(i)) continue;
+            int missing = _stock.ShelfCapacity(i) - _stock.ShelfUnits(i) - _stock.WarehouseUnits(i) - _stock.OnOrderUnits(i) - _stock.GoodsInUnits(i);
+            if (missing <= bestShort) continue;
+            bestShort = missing;
+            best = i;
+        }
+
+        if (best < 0) return;
+        int units = Math.Min(BatchUnits, bestShort);
+        long bought = units * _stock.CostPrice(best);
+        long ingredients = (long)Math.Round(bought * IngredientShare);
+        if (!_finance.TrySpend(LedgerCategory.StockPurchases, ingredients)) return;
+        // The saving against buying it in is profit, taken as the batch comes out of the oven.
+        _finance.Today.CostOfSales -= bought - ingredients;
+        _stock.Receive(best, units, _clock.Day + 2);
+        BakedUnitsToday += units;
+    }
+
+    /// <summary>Bread, rolls and pastries can be baked in the store; biscuits and wrapped cakes cannot.</summary>
+    public static bool IsBakedInStore(ProductCatalog catalog, ProductDef p) =>
+        catalog.Departments[p.Department].Id == "biscuits_bakery" && p.ShelfLifeDays <= 7;
+
+    /// <summary>The technician goes to whatever has been broken longest and mends it.</summary>
+    private void WorkRepairs(Employee e, double minutes)
+    {
+        if (Maintenance is null)
+        {
+            Wander(e, minutes);
+            return;
+        }
+
+        if (e.RepairId != 0 && !Maintenance.IsBroken(e.RepairId))
+        {
+            e.RepairId = 0;
+            e.RepairTimer = -1;
+        }
+
+        if (e.RepairId == 0)
+        {
+            Operations.Breakdown? oldest = null;
+            foreach (Operations.Breakdown b in Maintenance.Broken.Values)
+                if (b.TechnicianId == 0 && (oldest is null || b.Since < oldest.Since)) oldest = b;
+            if (oldest is null)
+            {
+                e.Activity = "Checking the equipment";
+                Wander(e, minutes, pause: 5);
+                return;
+            }
+
+            oldest.TechnicianId = e.Id;
+            e.RepairId = oldest.ObjectId;
+            e.RepairTimer = -1;
+            e.HasTarget = false;
+        }
+
+        PlacedObject target = _building.Objects[e.RepairId];
+        string name = _building.DefOf(target).DisplayName.ToLowerInvariant();
+        if (e.RepairTimer < 0)
+        {
+            NavCell? cell = _customers.AccessCell(target.Id, back: false) ?? AnyNeighbour(target);
+            e.Activity = $"Going to mend the {name}";
+            if (cell is null || Walk(e, cell.Value, minutes) == WalkResult.Stuck)
+            {
+                e.Activity = $"Cannot reach the broken {name}";
+                Maintenance.Broken[e.RepairId].TechnicianId = 0;
+                e.RepairId = 0;
+                return;
+            }
+
+            if (NavCell.At(e.X, e.Z) != cell.Value) return;
+            e.RepairTimer = Operations.MaintenanceSystem.TechnicianMinutes / SpeedFactor(e);
+            FaceObject(e, target.Id);
+            return;
+        }
+
+        e.Activity = $"Mending the {name}";
+        e.RepairTimer -= minutes;
+        if (e.RepairTimer > 0) return;
+        int mended = e.RepairId;
+        e.RepairId = 0;
+        e.RepairTimer = -1;
+        Maintenance.Repair(mended);
     }
 
     private bool ShouldBeAtWork(Employee e)
@@ -514,6 +846,7 @@ public sealed class StaffSystem
         {
             case StaffState.Training:
             case StaffState.OffSick:
+            case StaffState.OnHoliday:
                 return;
 
             case StaffState.OffDuty:
@@ -604,6 +937,19 @@ public sealed class StaffSystem
                 if (e.Haul is not null) WorkGoodsIn(e, minutes);
                 else WorkShelves(e, minutes);
                 break;
+            case StaffRole.Baker:
+            case StaffRole.Butcher:
+            case StaffRole.Fishmonger:
+            case StaffRole.DeliAssistant:
+                WorkPost(e, minutes);
+                break;
+            case StaffRole.Security:
+                e.Activity = "Watching for shoplifters";
+                Wander(e, minutes, pause: 2);
+                break;
+            case StaffRole.Maintenance:
+                WorkRepairs(e, minutes);
+                break;
             case StaffRole.WarehouseAssistant:
                 if (!WorkGoodsIn(e, minutes))
                 {
@@ -651,6 +997,11 @@ public sealed class StaffSystem
 
         e.LaneId = 0;
         e.AtPost = false;
+        e.PostId = 0;
+        if (e.RepairId != 0 && Maintenance is not null && Maintenance.Broken.TryGetValue(e.RepairId, out Operations.Breakdown? mine) && mine.TechnicianId == e.Id)
+            mine.TechnicianId = 0;
+        e.RepairId = 0;
+        e.RepairTimer = -1;
         if (e.Job is not null)
         {
             foreach ((int _, int product, LotList lots) in e.Job.Load)
@@ -805,8 +1156,14 @@ public sealed class StaffSystem
         {
             if (lane.Def.Checkout != CheckoutKind.Staffed)
             {
-                lane.IsOpen = true;
+                lane.IsOpen = !_customers.OutOfOrder.Contains(lane.ObjectId);
                 lane.SpeedFactor = 1.0;
+                continue;
+            }
+
+            if (_customers.OutOfOrder.Contains(lane.ObjectId))
+            {
+                lane.IsOpen = false;
                 continue;
             }
 
@@ -1262,14 +1619,21 @@ public sealed class StaffSystem
 
     /// <summary>Puts a saved employee back on the books, off duty.</summary>
     internal Employee Restore(int id, string name, StaffRole role, double skill, double reliability, double morale, int wage, string shiftId,
-        DayOfWeek off1, DayOfWeek off2, double hoursWorked, long wagesPaid, int hiredOnDay, int trainingUntilDay)
+        DayOfWeek off1, DayOfWeek off2, double hoursWorked, long wagesPaid, int hiredOnDay, int trainingUntilDay,
+        bool senior = false, int holidayFrom = -1, int holidayUntil = -1)
     {
         var e = new Employee
         {
             Id = id, Name = name, Role = role, Skill = skill, Reliability = reliability, Morale = morale, WagePence = wage,
             Shift = ShiftPattern.Find(shiftId), DayOff1 = off1, DayOff2 = off2, HoursWorked = hoursWorked, WagesPaidPence = wagesPaid,
-            HiredOnDay = hiredOnDay, TrainingUntilDay = trainingUntilDay,
+            HiredOnDay = hiredOnDay, TrainingUntilDay = trainingUntilDay, Senior = senior, HolidayFromDay = holidayFrom, HolidayUntilDay = holidayUntil,
         };
+        if (holidayFrom >= 0 && _clock.Day >= holidayFrom && _clock.Day <= holidayUntil)
+        {
+            e.State = StaffState.OnHoliday;
+            e.Activity = "On holiday";
+        }
+
         if (trainingUntilDay >= 0)
         {
             e.State = StaffState.Training;

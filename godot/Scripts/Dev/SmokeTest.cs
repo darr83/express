@@ -182,6 +182,7 @@ public partial class SmokeTest : Node
         await StaffChecks();
         await CustomerChecks();
         await EconomyChecks();
+        await AdvancedChecks();
 
         // --- views ---
         await Frames(4);
@@ -224,6 +225,10 @@ public partial class SmokeTest : Node
         int team = game.Sim.Staff.Employees.Count, loans = game.Sim.Finance.Loans.Count, deliveries = game.Sim.Market.Deliveries.Count;
         int supplier0 = game.Sim.Market.PreferredSupplier(0);
         long balance = game.Sim.Finance.Balance, price0 = game.Sim.Stock.RetailPrice(0);
+        int offers = game.Sim.Stock.PromotionCount, members = game.Sim.Marketing.Members, researched = game.Sim.Research.Completed.Count;
+        int campaigns = game.Sim.Marketing.Campaigns.Count, brokenNow = game.Sim.Maintenance.Broken.Count;
+        game.Sim.Shoplifting = false;
+        game.Sim.ApplyModifiers();
         string slotPath = Persistence.SaveSlotService.PathOf(Persistence.SaveSlotService.SlotCount);
         byte[]? previous = System.IO.File.Exists(slotPath) ? System.IO.File.ReadAllBytes(slotPath) : null;
         try
@@ -247,6 +252,10 @@ public partial class SmokeTest : Node
             Check(game.Sim.Finance.Loans.Count == loans && loans > 0 && game.Sim.Market.Deliveries.Count == deliveries && deliveries > 0 &&
                   !game.Sim.Market.InstantDeliveries && game.Sim.Market.PreferredSupplier(0) == supplier0,
                 $"the loan, {deliveries} deliveries and the chosen suppliers were restored");
+            Check(game.Sim.Stock.PromotionCount == offers && offers > 0 && game.Sim.Marketing.LoyaltyScheme && game.Sim.Marketing.Members == members &&
+                  game.Sim.Marketing.Campaigns.Count == campaigns && game.Sim.Research.Completed.Count == researched && game.Sim.Maintenance.Broken.Count == brokenNow &&
+                  !game.Sim.Shoplifting,
+                $"{offers} offers, {members} card holders, {campaigns} campaigns, {researched} finished research projects and the sandbox rules were restored");
             await Frames(3);
             Check(DrawnTotal(game.Sim) > 0, "the loaded stock is drawn on the shelves");
             await Frames(4);
@@ -450,6 +459,128 @@ public partial class SmokeTest : Node
         Check(market.Competitors.Count == 5 && market.MarketShare > 0.02 && market.MarketShare < 0.8, $"five competitors; the store has {market.MarketShare * 100:0}% of local shoppers");
         Check(market.StartEvent("dairy_shortage", sim.Clock.Day) && _main.UI.ToastText.Contains("Dairy"), "a dairy shortage is announced");
         await Frames(3);
+    }
+
+    /// <summary>Milestone 7: a staffed counter, baking, offers, marketing, research, a breakdown and the Manage screen.</summary>
+    private async Task AdvancedChecks()
+    {
+        GameRoot game = GameRoot.Instance;
+        Simulation sim = game.Sim;
+        var catalog = sim.Registry.Products;
+        var reg = game.Assets.Core;
+        BuildingModel b = sim.Building;
+
+        // A meat counter with room behind it for the butcher, an oven and a bakery display.
+        int before = b.Objects.Count;
+        // Each goes in the first open spot on the sales floor that leaves every other fixture reachable.
+        foreach (string id in new[] { "counter_meat_2000", "bakery_oven_1000", "bakery_display_1000" })
+        {
+            bool done = false;
+            for (int z = 28; z <= 60 && !done; z += 2)
+                for (int x = 72; x <= 100 && !done; x += 2)
+                    done = sim.Construction.Execute(new PlaceObjectCommand(reg.Equipment.IndexOf(id), new CellPos(x, z), Rotation.R0)).Ok;
+        }
+
+        Check(b.Objects.Count == before + 3, $"placed {b.Objects.Count - before} of 3 department fixtures");
+        int counter = 0, display = 0, chiller = 0;
+        foreach (PlacedObject o in b.Objects.Values)
+        {
+            string id = b.DefOf(o).Id;
+            if (id == "counter_meat_2000") counter = o.Id;
+            if (id == "bakery_display_1000") display = o.Id;
+            if (id == "chiller_multideck_1000" && chiller == 0) chiller = o.Id;
+        }
+
+        bool meatFound = catalog.TryGetDepartment("fresh_meat", out int meat), bakeryFound = catalog.TryGetDepartment("biscuits_bakery", out int bakery);
+        Check(meatFound && bakeryFound && counter != 0 && display != 0, "found the counter, the display and their departments");
+        Check(sim.Stock.AutoFill(counter, meat) > 0, "the meat counter takes fresh meat");
+        Check(sim.Stock.AutoFill(display, bakery) > 0, "the bakery display takes bakery goods");
+        int counterProduct = -1, baked = 0;
+        foreach (var shelf in sim.Stock.FixtureOf(counter)!.Shelves)
+            foreach (var slot in shelf)
+                if (counterProduct < 0) counterProduct = slot.Product;
+        for (int i = 0; i < catalog.Count; i++)
+            if (sim.Stock.IsRanged(i) && Core.Staff.StaffSystem.IsBakedInStore(catalog, catalog[i])) baked++;
+        Check(baked > 0, $"{baked} of the bakery products on the shelves can be baked in the store");
+
+        sim.AdvanceMinutes(1);
+        Check(sim.Customers.UnstaffedCounters.Contains(counter), "with no butcher the counter is closed to customers");
+        int butcher = _main.UI.Staff.HireFirst(Core.Staff.StaffRole.Butcher, "open");
+        int baker = _main.UI.Staff.HireFirst(Core.Staff.StaffRole.Baker, "open");
+        int guard = _main.UI.Staff.HireFirst(Core.Staff.StaffRole.Security, "open");
+        int technician = _main.UI.Staff.HireFirst(Core.Staff.StaffRole.Maintenance, "open");
+        Check(butcher != 0 && baker != 0 && guard != 0 && technician != 0, "hired a butcher, a baker, a security guard and a maintenance technician");
+        foreach (int id in new[] { butcher, baker, guard, technician })
+            sim.Staff.SetDaysOff(id, DayOfWeek.Saturday, DayOfWeek.Sunday);
+
+        // The counter is stocked at once so the test does not wait a day for the meat lorry.
+        sim.AdvanceMinutes(1);
+        sim.Market.InstantDeliveries = true;
+        sim.Stock.OrderToFill();
+        sim.Stock.RestockAll();
+        sim.Market.InstantDeliveries = false;
+
+        // Offers.
+        int offerProduct = -1;
+        for (int i = 0; i < catalog.Count && offerProduct < 0; i++)
+            if (sim.Stock.IsRanged(i) && sim.Stock.SoldToday(i) > 0) offerProduct = i;
+        Check(offerProduct >= 0, "today's sales are recorded product by product");
+        if (offerProduct >= 0)
+        {
+            long usual = sim.Stock.SellingPrice(offerProduct, false);
+            sim.Stock.SetPromotion(offerProduct, Core.Stock.Promotion.QuarterOff);
+            Check(sim.Stock.SellingPrice(offerProduct, false) < usual, $"{catalog[offerProduct].DisplayName} is 25% off");
+            if (counterProduct >= 0) sim.Stock.SetPromotion(counterProduct, Core.Stock.Promotion.BuyOneGetOneFree);
+        }
+
+        // Advertising, the loyalty card and research.
+        long marketing = sim.Finance.Today.Expense[(int)Core.Economy.LedgerCategory.Marketing];
+        double footfall = sim.Customers.DemandFactor;
+        Check(sim.Marketing.Start(Core.Economy.CampaignDef.All[1]) && sim.Finance.Today.Expense[(int)Core.Economy.LedgerCategory.Marketing] > marketing,
+            $"paid for {Core.Economy.CampaignDef.All[1].Name.ToLowerInvariant()}");
+        Check(sim.Customers.DemandFactor > footfall, $"footfall went from {footfall * 100:0}% to {sim.Customers.DemandFactor * 100:0}%");
+        sim.Marketing.SetLoyaltyScheme(true);
+        Check(sim.Research.Start(Core.Economy.ResearchDef.Find("fast_checkouts")!) && sim.Research.Current is not null, "research into faster checkouts has started");
+        Check(sim.Customers.IsLargeStore, "this is a large store under the Sunday trading rules");
+        Check(sim.Customers.SundayClosesAt - sim.Customers.SundayOpensAt <= 6 * 60, "so it opens for no more than six hours on Sunday");
+
+        // An hour and a half on: the butcher serves, the baker bakes, the guard stands by.
+        sim.AdvanceMinutes(90);
+        await Frames(4);
+        Core.Staff.Employee? atCounter = sim.Staff.Find(butcher);
+        Check(atCounter is { AtPost: true } && !sim.Customers.UnstaffedCounters.Contains(counter), $"the butcher is behind the counter ({atCounter?.Activity})");
+        Check(sim.Staff.BakedUnitsToday > 0, $"the baker has baked {sim.Staff.BakedUnitsToday} units ({sim.Staff.Find(baker)?.Activity})");
+        Check(sim.Customers.GuardOnDuty, "a security guard is on duty");
+        Check(sim.Marketing.Members >= 0 && sim.Marketing.LoyaltyScheme, $"the loyalty card has {sim.Marketing.Members} members");
+        if (_screenshotDir is not null) await Screenshot("12_departments");
+
+        // A chiller fails: marker, news line, alert. The technician mends it.
+        sim.Staff.Dismiss(technician);
+        Check(chiller != 0 && sim.Maintenance.Break(chiller), "a chiller breaks down");
+        await Frames(40);
+        Check(_main.Breakdowns.Shown == sim.Maintenance.Broken.Count && _main.Breakdowns.Shown >= 1, "it is marked out of order in the store");
+        Check(_main.UI.ToastText.Contains("broken down"), "the news line reports it");
+        Check(_main.UI.AlertsText != "No alerts", $"the alerts button shows \"{_main.UI.AlertsText}\"");
+        if (_screenshotDir is not null) await Screenshot("12_breakdown");
+        await ClickButton("Manage");
+        await Frames(6);
+        Check(_main.UI.Manage.Visible, "the Manage button opens the management screen");
+        if (_screenshotDir is not null) await Screenshot("12_manage_attention");
+        long fee = sim.Finance.Today.Expense[(int)Core.Economy.LedgerCategory.Maintenance];
+        Check(sim.Maintenance.CallEngineer(chiller) && sim.Finance.Today.Expense[(int)Core.Economy.LedgerCategory.Maintenance] == fee + Core.Operations.MaintenanceSystem.EngineerFeePence,
+            "an engineer was called and paid for");
+        for (int tab = 1; tab <= 4; tab++)
+        {
+            _main.UI.Manage.Open(tab);
+            await Frames(6);
+            if (_screenshotDir is not null) await Screenshot($"12_manage_{new[] { "", "hours", "offers", "marketing", "research" }[tab]}");
+        }
+
+        await ClickButton("Close");
+        Check(!_main.UI.Manage.Visible, "the management screen closes");
+        sim.AdvanceMinutes(Core.Operations.MaintenanceSystem.EngineerMinutes + 5);
+        await Frames(4);
+        Check(!sim.Maintenance.IsBroken(chiller) && _main.Breakdowns.Shown == sim.Maintenance.Broken.Count, "two hours later the chiller is working again");
     }
 
     /// <summary>Milestone 5: hire a team; without cashiers the staffed tills stay shut.</summary>

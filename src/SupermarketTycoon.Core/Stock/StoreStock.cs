@@ -53,6 +53,66 @@ public readonly record struct StockResult(StockError Error)
     };
 }
 
+/// <summary>A special offer on a product.</summary>
+public enum Promotion
+{
+    None,
+
+    /// <summary>10% off.</summary>
+    TenOff,
+
+    /// <summary>25% off.</summary>
+    QuarterOff,
+
+    /// <summary>Half price, to clear stock.</summary>
+    Clearance,
+
+    /// <summary>Three for the price of two.</summary>
+    ThreeForTwo,
+
+    /// <summary>Buy one, get one free.</summary>
+    BuyOneGetOneFree,
+
+    /// <summary>10% off for loyalty card holders only.</summary>
+    LoyaltyPrice,
+}
+
+public static class PromotionInfo
+{
+    public static string Name(Promotion p) => p switch
+    {
+        Promotion.TenOff => "10% off",
+        Promotion.QuarterOff => "25% off",
+        Promotion.Clearance => "Half price clearance",
+        Promotion.ThreeForTwo => "3 for 2",
+        Promotion.BuyOneGetOneFree => "Buy one get one free",
+        Promotion.LoyaltyPrice => "Loyalty card price (10% off)",
+        _ => "No offer",
+    };
+
+    /// <summary>The fraction taken off the price of each unit paid for.</summary>
+    public static double Discount(Promotion p, bool hasCard) => p switch
+    {
+        Promotion.TenOff => 0.10,
+        Promotion.QuarterOff => 0.25,
+        Promotion.Clearance => 0.50,
+        Promotion.LoyaltyPrice => hasCard ? 0.10 : 0.0,
+        _ => 0.0,
+    };
+
+    /// <summary>How much more an offer catches the eye than the same product at full price.</summary>
+    public static double Pull(Promotion p, bool hasCard) => p switch
+    {
+        Promotion.TenOff => 1.3,
+        Promotion.QuarterOff => 1.8,
+        Promotion.Clearance => 2.6,
+        Promotion.ThreeForTwo => 1.6,
+        Promotion.BuyOneGetOneFree => 2.2,
+        Promotion.LoyaltyPrice => hasCard ? 1.3 : 1.0,
+        _ => 1.0,
+    };
+}
+
 /// <summary>One product's space on a shelf: how many packs wide, and what is there now.</summary>
 public sealed class ShelfFacing
 {
@@ -113,6 +173,9 @@ public sealed class StoreStock
     private readonly int[] _shelfUnits;       // per product: units on all shelves
     private readonly int[] _shelfCapacity;    // per product: capacity of all its facings
     private readonly long[] _costPrice;       // per product: current wholesale cost
+    private readonly Promotion[] _promotion;  // per product: the offer on it
+    private readonly int[,] _sold;            // per product: units sold on each of the last SalesDays days (ring, by day number)
+    private readonly long[] _soldEver;        // per product: units sold since the game began
     private readonly int[] _onOrder;          // per product: units paid for and not yet delivered
     private readonly LotList[] _goodsIn;      // per product: delivered, waiting at the delivery point to be put away
 
@@ -127,6 +190,9 @@ public sealed class StoreStock
         _shelfUnits = new int[catalog.Count];
         _shelfCapacity = new int[catalog.Count];
         _costPrice = new long[catalog.Count];
+        _promotion = new Promotion[catalog.Count];
+        _sold = new int[catalog.Count, SalesDays];
+        _soldEver = new long[catalog.Count];
         _onOrder = new int[catalog.Count];
         _goodsIn = new LotList[catalog.Count];
         for (int i = 0; i < catalog.Count; i++)
@@ -169,6 +235,100 @@ public sealed class StoreStock
         if (_retailPrice[product] == pence) return;
         _retailPrice[product] = pence;
         PriceChanged?.Invoke(product);
+    }
+
+    // ---- offers and sales history ----
+
+    /// <summary>Days of unit sales kept for each product.</summary>
+    public const int SalesDays = 7;
+
+    public Promotion PromotionOn(int product) => _promotion[product];
+
+    public void SetPromotion(int product, Promotion promotion)
+    {
+        if (_promotion[product] == promotion) return;
+        _promotion[product] = promotion;
+        PriceChanged?.Invoke(product);
+    }
+
+    public int PromotionCount
+    {
+        get
+        {
+            int n = 0;
+            foreach (Promotion p in _promotion)
+                if (p != Promotion.None) n++;
+            return n;
+        }
+    }
+
+    /// <summary>What one unit costs a customer today, offers included.</summary>
+    public long SellingPrice(int product, bool hasCard = false)
+    {
+        double discount = PromotionInfo.Discount(_promotion[product], hasCard);
+        return discount <= 0 ? _retailPrice[product] : Math.Max(1, (long)Math.Round(_retailPrice[product] * (1.0 - discount)));
+    }
+
+    /// <summary>Records units going through the till.</summary>
+    public void RecordSale(int product, int units)
+    {
+        _sold[product, _clock.Day % SalesDays] += units;
+        _soldEver[product] += units;
+    }
+
+    public int SoldToday(int product) => _sold[product, _clock.Day % SalesDays];
+
+    /// <summary>Units sold over the last seven days, today included.</summary>
+    public int SoldThisWeek(int product)
+    {
+        int n = 0;
+        for (int d = 0; d < SalesDays; d++) n += _sold[product, d];
+        return n;
+    }
+
+    public long SoldEver(int product) => _soldEver[product];
+
+    /// <summary>Midnight: the slot for the new day is cleared.</summary>
+    internal void StartSalesDay(int day)
+    {
+        for (int i = 0; i < _promotion.Length; i++) _sold[i, day % SalesDays] = 0;
+    }
+
+    internal void RestoreSales(int product, int[] week, long ever)
+    {
+        for (int d = 0; d < SalesDays && d < week.Length; d++) _sold[product, d] = week[d];
+        _soldEver[product] = ever;
+    }
+
+    internal int[] SalesWeek(int product)
+    {
+        var week = new int[SalesDays];
+        for (int d = 0; d < SalesDays; d++) week[d] = _sold[product, d];
+        return week;
+    }
+
+    /// <summary>Throws away everything on one unit (a chiller that has been off too long). Returns the units lost.</summary>
+    public int SpoilFixture(int objectId)
+    {
+        if (!_fixtures.TryGetValue(objectId, out FixtureStock? fixture)) return 0;
+        int lost = 0;
+        long value = 0;
+        foreach (List<ShelfFacing> shelf in fixture.Shelves)
+            foreach (ShelfFacing f in shelf)
+            {
+                int n = f.Stock.Total;
+                if (n == 0) continue;
+                f.Stock.Clear();
+                _shelfUnits[f.Product] -= n;
+                lost += n;
+                value += n * _costPrice[f.Product];
+            }
+
+        if (lost == 0) return 0;
+        WastedUnits += lost;
+        _finance.RecordWaste(value);
+        FixtureChanged?.Invoke(objectId);
+        return lost;
     }
 
     /// <summary>Profit as a fraction of the selling price.</summary>
@@ -546,9 +706,13 @@ public sealed class StoreStock
         return n;
     }
 
+    /// <summary>True for products the store makes for itself (the bakery), which fill-up ordering leaves alone.</summary>
+    public Func<int, bool>? MadeInStore { get; set; }
+
     /// <summary>Whole cases needed so the product's shelf space can be filled, allowing for what is already in the store or on its way.</summary>
     public int CasesToFill(int product)
     {
+        if (MadeInStore?.Invoke(product) == true) return 0;
         int missing = _shelfCapacity[product] - _shelfUnits[product] - _warehouse[product].Total - _onOrder[product] - _goodsIn[product].Total;
         int size = _catalog[product].CaseSize;
         return missing <= 0 ? 0 : (missing + size - 1) / size;
@@ -792,6 +956,9 @@ public sealed class StoreStock
         Array.Copy(previous._shelfCapacity, _shelfCapacity, _shelfCapacity.Length);
         Array.Copy(previous._warehouse, _warehouse, _warehouse.Length);
         Array.Copy(previous._onOrder, _onOrder, _onOrder.Length);
+        Array.Copy(previous._promotion, _promotion, _promotion.Length);
+        Array.Copy(previous._sold, _sold, _sold.Length);
+        Array.Copy(previous._soldEver, _soldEver, _soldEver.Length);
         Array.Copy(previous._goodsIn, _goodsIn, _goodsIn.Length);
         foreach ((int id, FixtureStock fixture) in previous._fixtures) _fixtures[id] = fixture;
         WastedUnits = previous.WastedUnits;

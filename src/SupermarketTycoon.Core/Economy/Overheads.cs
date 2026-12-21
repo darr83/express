@@ -37,7 +37,7 @@ public readonly record struct DailyOverheads(long RentPence, long RatesPence, lo
     public long Total => RentPence + RatesPence + UtilitiesPence + InsurancePence;
 
     /// <summary>Works the day's bills out from the plot, the building and what is plugged in.</summary>
-    public static DailyOverheads For(BuildingModel b)
+    public static DailyOverheads For(BuildingModel b, double coolingFactor = 1.0)
     {
         int plot = b.WidthTiles * b.DepthTiles, indoor = 0, refrigeration = 0, powered = 0;
         for (int z = 0; z < b.DepthTiles; z++)
@@ -53,7 +53,7 @@ public readonly record struct DailyOverheads(long RentPence, long RatesPence, lo
         if (indoor == 0) return new DailyOverheads(plot * 4L, 0, 0, 0);
         long rent = plot * 4L;                                   // ground rent: 4p a square metre a day
         long rates = indoor * 9L;                                // business rates on the building
-        long utilities = 6_00 + indoor * 3L + refrigeration * 1_90L + powered * 40L;
+        long utilities = 6_00 + indoor * 3L + (long)Math.Round(refrigeration * 1_90L * coolingFactor) + powered * 40L;
         long insurance = 4_00 + (long)Math.Round(Of(b) * 0.00012);
         return new DailyOverheads(rent, rates, utilities, insurance);
     }

@@ -100,6 +100,13 @@ public partial class StaffWindow : PanelContainer
             bool ok = _sim.Staff.Train(_employee);
             Say(ok ? "They have gone on a training course" : "They cannot be trained right now (already on a course, fully skilled, or not enough money)", !ok);
         }));
+        manage.AddChild(UIRoot.MakeButton("Promote", $"Make them a senior: {StaffSystem.PromotionRaise * 100:0}% more pay, more skill and a lift in morale. They need a week's service and to be good at the job.", () =>
+        {
+            Employee? e = _employee == 0 ? null : _sim.Staff.Find(_employee);
+            if (e is null) return;
+            bool ok = _sim.Staff.Promote(e.Id);
+            Say(ok ? $"{e.Name} is now a {e.Title.ToLowerInvariant()}" : e.Senior ? "They are already a senior" : "Not yet: they need a week with you and at least two and a half stars of skill", !ok);
+        }));
         manage.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
         manage.AddChild(UIRoot.MakeButton("Dismiss", "End their employment", () =>
         {
@@ -273,7 +280,7 @@ public partial class StaffWindow : PanelContainer
     private static void Fill(TreeItem row, Employee e)
     {
         row.SetText(TeamName, e.Name);
-        row.SetText(TeamRole, RoleInfo.Of(e.Role).Name);
+        row.SetText(TeamRole, e.Title);
         row.SetText(TeamDoing, e.Activity);
         row.SetText(TeamShift, e.Shift.Name);
         row.SetText(TeamOff, $"{DayNames[(int)e.DayOff1]}, {DayNames[(int)e.DayOff2]}");
@@ -304,7 +311,7 @@ public partial class StaffWindow : PanelContainer
         Applicant? chosen = null;
         foreach (Applicant a in _sim.Staff.Applicants)
             if (a.Id == _applicant) chosen = a;
-        _roleHelp.Text = chosen is null ? "Jobs for bakers, butchers, warehouse staff, security and others open as those parts of the store come into use." : RoleInfo.Of(chosen.Role).Does;
+        _roleHelp.Text = chosen is null ? "New people apply every morning. Counters and ovens need their own staff; a guard stops shoplifters and a technician mends breakdowns." : RoleInfo.Of(chosen.Role).Does;
     }
 
     private void Say(string text, bool isError)

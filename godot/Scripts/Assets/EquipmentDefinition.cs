@@ -82,6 +82,9 @@ public partial class EquipmentDefinition : Resource
     /// <summary>Staff can take their break here.</summary>
     [Export] public bool StaffRest { get; set; }
 
+    /// <summary>The job that works here: Butcher, Fishmonger, DeliAssistant or Baker. Empty for none.</summary>
+    [Export] public string ServedBy { get; set; } = "";
+
     /// <summary>True for the goods-in point, where deliveries are left.</summary>
     [Export] public bool DeliveryPoint { get; set; }
 
@@ -133,5 +136,6 @@ public partial class EquipmentDefinition : Resource
         MerchandisingBonus = MerchandisingBonus,
         StaffRest = StaffRest,
         DeliveryPoint = DeliveryPoint,
+        ServedBy = ServedBy,
     };
 }

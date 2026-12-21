@@ -196,8 +196,8 @@ public class EconomyTests
 
         // Events end, and prices settle again.
         sim.AdvanceMinutes(GameClock.MinutesPerDay * 30);
-        Assert.False(m.IsActive("fuel_crisis"));
-        Assert.False(m.IsClosed(closed));
+        Assert.DoesNotContain(m.Events, e => e.StartDay == 0);
+        Assert.Contains(m.News, n => n.Text == $"{m.Suppliers[closed].Name} is trading again.");
     }
 
     [Fact]
