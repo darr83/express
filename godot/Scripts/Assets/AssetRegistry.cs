@@ -24,6 +24,7 @@ public sealed class AssetRegistry
     private readonly List<Color> _floorColors = new();
     private readonly List<Color> _wallColors = new();
     private readonly List<Color> _productColors = new();
+    private readonly List<int> _productShapes = new();
 
     private AssetRegistry()
     {
@@ -40,8 +41,43 @@ public sealed class AssetRegistry
     public Color FloorColor(int index) => _floorColors[index];
     public Color WallColor(int index) => _wallColors[index];
 
+    /// <summary>Which surface pattern a floor finish is drawn with: 0 vinyl, 1 tile, 2 wood, 3 concrete, 4 paving, 5 tarmac.</summary>
+    public float FloorPattern(int index)
+    {
+        string id = Core.FloorMaterials.All[index].Id;
+        return id.StartsWith("tile") ? 1 : id.StartsWith("wood") ? 2 : id.StartsWith("concrete") ? 3 : id.StartsWith("paving") ? 4 : id.StartsWith("tarmac") ? 5 : 0;
+    }
+
+    /// <summary>Which surface pattern a wall finish is drawn with: 0 plaster, 1 brick, 2 cladding, 3 blockwork.</summary>
+    public float WallPattern(int index)
+    {
+        string id = Core.WallMaterials.All[index].Id;
+        return id.StartsWith("brick") ? 1 : id.StartsWith("cladding") ? 2 : id.StartsWith("block") ? 3 : 0;
+    }
+
     /// <summary>Pack colour of a product, used for the simple pack shapes on the shelves.</summary>
     public Color ProductColor(int index) => _productColors[index];
+
+    /// <summary>The pack shapes products are drawn with. The names match the models in Assets/Models/Products.</summary>
+    public static readonly string[] PackShapes = { "box", "bottle", "can", "jar", "tub", "bag", "tray", "round" };
+
+    /// <summary>Index into <see cref="PackShapes"/> for a product, worked out from its package type.</summary>
+    public int ProductShape(int index) => _productShapes[index];
+
+    private static int ShapeOf(string package)
+    {
+        string p = package;
+        bool Has(string word) => p.Contains(word, StringComparison.Ordinal);
+        if (Has("multi") || Has("pack_") || p is "pet_pouch_12" or "yoghurt_4" or "bin_bags") return 0;
+        if (Has("bottle") || Has("milk") || p is "wine" or "spirits" or "squeezy" or "oil" or "wash_up" or "spray" or "toiletry") return 1;
+        if (Has("can_") || Has("tin") || p is "aerosol") return 2;
+        if (Has("jar") || p is "spice" or "formula") return 3;
+        if (p is "pot" or "tub" or "yoghurt" or "cream" or "ice_cream" or "noodle") return 4;
+        if (Has("bag") || p is "crisps" or "pouch" or "treats" or "litter" or "loaf" or "bakery_pack" or "herb") return 5;
+        if (Has("tray") || p is "meat_large" or "ready_meal" or "punnet" or "sushi" or "bacon" or "pie") return 6;
+        if (p is "loose" or "produce_large" or "egg_easter") return 7;
+        return 0;
+    }
 
     public static AssetRegistry Load()
     {
@@ -77,7 +113,11 @@ public sealed class AssetRegistry
             registry.Core.Products.AddDepartmentJson(FileAccess.GetFileAsString(path), path);
         }
 
-        foreach (Core.Products.ProductDef p in registry.Core.Products.Products) registry._productColors.Add(new Color(p.Color));
+        foreach (Core.Products.ProductDef p in registry.Core.Products.Products)
+        {
+            registry._productColors.Add(new Color(p.Color));
+            registry._productShapes.Add(ShapeOf(p.Package));
+        }
         if (registry.Core.Products.Count == 0) GD.PushWarning($"No products found in {ProductsDir}.");
 
         registry.WallMesh = ExtractMesh(WallScene);

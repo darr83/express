@@ -21,6 +21,7 @@ These are stand-ins. A hand-modelled asset replaces a placeholder by saving over
 and re-exporting to the same GLB path: no game data or code changes.
 """
 
+import math
 import os
 import sys
 
@@ -38,30 +39,37 @@ GRID = 0.5
 # name: (r, g, b, alpha, metallic, roughness, emission strength)
 MATERIALS = {
     "M_WallPaint":    (0.90, 0.90, 0.88, 1.0, 0.0, 0.85, 0.0),
-    "M_MetalWhite":   (0.88, 0.89, 0.90, 1.0, 0.1, 0.45, 0.0),
-    "M_MetalGrey":    (0.48, 0.50, 0.53, 1.0, 0.6, 0.40, 0.0),
-    "M_MetalDark":    (0.12, 0.13, 0.15, 1.0, 0.5, 0.50, 0.0),
-    "M_Steel":        (0.72, 0.74, 0.76, 1.0, 0.9, 0.30, 0.0),
-    "M_PlasticBlack": (0.05, 0.05, 0.06, 1.0, 0.0, 0.60, 0.0),
-    "M_Belt":         (0.03, 0.03, 0.03, 1.0, 0.0, 0.90, 0.0),
-    "M_Glass":        (0.70, 0.86, 0.92, 0.28, 0.0, 0.05, 0.0),
-    "M_AccentBlue":   (0.05, 0.22, 0.55, 1.0, 0.0, 0.50, 0.0),
-    "M_AccentRed":    (0.70, 0.08, 0.08, 1.0, 0.0, 0.50, 0.0),
-    "M_AccentGreen":  (0.10, 0.45, 0.20, 1.0, 0.0, 0.50, 0.0),
-    "M_ShelfEdge":    (0.95, 0.85, 0.30, 1.0, 0.0, 0.60, 0.0),
-    "M_Wood":         (0.45, 0.30, 0.18, 1.0, 0.0, 0.70, 0.0),
-    "M_Interior":     (0.80, 0.90, 0.96, 1.0, 0.0, 0.50, 0.0),
-    "M_Light":        (1.00, 0.98, 0.90, 1.0, 0.0, 0.30, 2.5),
-    "M_Screen":       (0.10, 0.35, 0.80, 1.0, 0.0, 0.20, 1.2),
-    "M_Fabric":       (0.15, 0.16, 0.20, 1.0, 0.0, 0.95, 0.0),
-    "M_AccentOrange": (0.90, 0.42, 0.05, 1.0, 0.0, 0.50, 0.0),
-    "M_Cardboard":    (0.62, 0.47, 0.30, 1.0, 0.0, 0.90, 0.0),
-    "M_Tape":         (0.75, 0.62, 0.42, 1.0, 0.0, 0.60, 0.0),
-    "M_Pallet":       (0.70, 0.56, 0.38, 1.0, 0.0, 0.90, 0.0),
-    "M_GlassWarm":    (0.95, 0.70, 0.30, 0.45, 0.0, 0.05, 0.6),
-    "M_Ice":          (0.86, 0.94, 0.98, 1.0, 0.0, 0.30, 0.0),
+    "M_Person":       (0.80, 0.80, 0.80, 1.0, 0.0, 0.80, 0.0),
+    "M_MetalWhite":   (0.86, 0.87, 0.87, 1.0, 0.0, 0.38, 0.0),   # powder-coated steel
+    "M_MetalGrey":    (0.42, 0.45, 0.48, 1.0, 0.35, 0.42, 0.0),
+    "M_MetalDark":    (0.09, 0.10, 0.12, 1.0, 0.3, 0.45, 0.0),
+    "M_Steel":        (0.74, 0.76, 0.78, 1.0, 1.0, 0.28, 0.0),   # brushed stainless
+    "M_PlasticBlack": (0.04, 0.04, 0.05, 1.0, 0.0, 0.55, 0.0),
+    "M_Tyre":         (0.03, 0.03, 0.03, 1.0, 0.0, 0.92, 0.0),
+    "M_Belt":         (0.025, 0.025, 0.03, 1.0, 0.0, 0.85, 0.0),
+    "M_Glass":        (0.72, 0.88, 0.93, 0.22, 0.0, 0.04, 0.0),
+    "M_GlassDark":    (0.10, 0.16, 0.20, 0.80, 0.0, 0.04, 0.0),
+    "M_AccentBlue":   (0.04, 0.20, 0.52, 1.0, 0.0, 0.35, 0.0),
+    "M_AccentRed":    (0.66, 0.06, 0.07, 1.0, 0.0, 0.35, 0.0),
+    "M_AccentGreen":  (0.07, 0.40, 0.18, 1.0, 0.0, 0.35, 0.0),
+    "M_ShelfEdge":    (0.95, 0.80, 0.16, 1.0, 0.0, 0.50, 0.0),
+    "M_Wood":         (0.50, 0.33, 0.18, 1.0, 0.0, 0.62, 0.0),
+    "M_Interior":     (0.84, 0.91, 0.95, 1.0, 0.0, 0.40, 0.25),
+    "M_Light":        (1.00, 0.97, 0.88, 1.0, 0.0, 0.30, 3.0),
+    "M_LightGreen":   (0.30, 1.00, 0.45, 1.0, 0.0, 0.30, 2.5),
+    "M_Screen":       (0.12, 0.42, 0.85, 1.0, 0.0, 0.15, 1.6),
+    "M_Fabric":       (0.13, 0.15, 0.20, 1.0, 0.0, 0.95, 0.0),
+    "M_AccentOrange": (0.88, 0.40, 0.05, 1.0, 0.0, 0.40, 0.0),
+    "M_Cardboard":    (0.60, 0.44, 0.27, 1.0, 0.0, 0.88, 0.0),
+    "M_Tape":         (0.76, 0.63, 0.42, 1.0, 0.0, 0.45, 0.0),
+    "M_Pallet":       (0.68, 0.53, 0.35, 1.0, 0.0, 0.90, 0.0),
+    "M_GlassWarm":    (0.98, 0.66, 0.24, 0.55, 0.0, 0.05, 1.2),
+    "M_Ice":          (0.86, 0.94, 0.98, 1.0, 0.0, 0.22, 0.0),
     "M_Bread":        (0.78, 0.55, 0.28, 1.0, 0.0, 0.85, 0.0),
-    "M_Soil":         (0.20, 0.14, 0.10, 1.0, 0.0, 1.00, 0.0),
+    "M_Soil":         (0.16, 0.11, 0.08, 1.0, 0.0, 1.00, 0.0),
+    "M_Terracotta":   (0.62, 0.30, 0.18, 1.0, 0.0, 0.80, 0.0),
+    "M_Leaf":         (0.13, 0.42, 0.14, 1.0, 0.0, 0.65, 0.0),
+    "M_LeafLight":    (0.26, 0.55, 0.18, 1.0, 0.0, 0.65, 0.0),
     "M_ProduceGreen": (0.25, 0.55, 0.18, 1.0, 0.0, 0.80, 0.0),
     "M_ProduceRed":   (0.75, 0.12, 0.10, 1.0, 0.0, 0.70, 0.0),
     "M_ProduceOrange":(0.92, 0.50, 0.08, 1.0, 0.0, 0.70, 0.0),
@@ -103,31 +111,123 @@ def material(name):
 
 
 class MeshBuilder:
-    """Collects axis-aligned boxes into a single mesh with one material slot per material used."""
+    """Collects boxes, cylinders and rounded blobs into a single mesh with one material slot per material.
 
-    def __init__(self, name):
+    Every hard edge gets a small chamfer and the finished mesh is shaded with face-weighted normals, so
+    edges catch the light the way real sheet metal and plastic do instead of looking like paper boxes.
+    """
+
+    def __init__(self, name, bevel=True):
         self.name = name
+        self.bevel = bevel
+        self.boxes = 0
+        self.tag = None      # when set, every new face gets this UV: the people shader reads it as (limb, part)
         self.bm = bmesh.new()
         self.uv = self.bm.loops.layers.uv.new("UVMap")
         self.slots = []
 
-    def box(self, x0, x1, y0, y1, z0, z1, mat):
-        """Adds a box spanning the given ranges, in metres."""
+    def _slot(self, mat):
+        if mat not in self.slots:
+            self.slots.append(mat)
+        return self.slots.index(mat)
+
+    def _paint(self, verts, mat):
+        index = self._slot(mat)
+        faces = set()
+        for v in verts:
+            if v.is_valid:
+                faces.update(v.link_faces)
+        for f in faces:
+            f.material_index = index
+            f.smooth = True
+            if self.tag is not None:
+                for loop in f.loops:
+                    loop[self.uv].uv = self.tag
+
+    def loft(self, cx, cy, rings, mat, segments=10):
+        """A rounded upright form through rings of (z, radius_x, radius_y), capped at both ends."""
+        loops = []
+        for z, rx, ry in rings:
+            loops.append([self.bm.verts.new((cx + rx * math.cos(i * math.tau / segments),
+                                             cy + ry * math.sin(i * math.tau / segments), z))
+                          for i in range(segments)])
+        for lower, upper in zip(loops, loops[1:]):
+            for i in range(segments):
+                j = (i + 1) % segments
+                self.bm.faces.new((lower[i], lower[j], upper[j], upper[i]))
+        self.bm.faces.new(list(reversed(loops[0])))
+        self.bm.faces.new(loops[-1])
+        self._paint([v for loop in loops for v in loop], mat)
+        return self
+
+    def _chamfer(self, edges, offset):
+        if not self.bevel or offset <= 0.0005:
+            return [v for e in edges for v in e.verts]
+        result = bmesh.ops.bevel(self.bm, geom=list(edges), offset=offset, offset_type="OFFSET", segments=1,
+                                 profile=0.5, affect="EDGES", clamp_overlap=True)
+        return result["verts"]
+
+    def box(self, x0, x1, y0, y1, z0, z1, mat, bevel=None):
+        """Adds a box spanning the given ranges, in metres. bevel overrides the chamfer width."""
         size = Vector((x1 - x0, y1 - y0, z1 - z0))
         if min(size) <= 0:
             raise ValueError(f"{self.name}: box with non-positive size {tuple(size)}")
+        if self.bevel:
+            # Each box is a hair bigger than the one before, so two boxes never share a face exactly
+            # (which would flicker); parts added later, the details, sit on top. Nothing goes below z0.
+            grow = 0.0003 * (self.boxes % 16)
+            self.boxes += 1
+            x0, x1, y0, y1, z1 = x0 - grow, x1 + grow, y0 - grow, y1 + grow, z1 + grow
+            if z0 > grow:
+                z0 -= grow
+            size = Vector((x1 - x0, y1 - y0, z1 - z0))
         centre = Vector(((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2))
         matrix = Matrix.Translation(centre) @ Matrix.Diagonal((size.x, size.y, size.z, 1.0))
         result = bmesh.ops.create_cube(self.bm, size=1.0, matrix=matrix, calc_uvs=True)
-        if mat not in self.slots:
-            self.slots.append(mat)
-        index = self.slots.index(mat)
-        faces = set()
-        for v in result["verts"]:
-            faces.update(v.link_faces)
-        for f in faces:
-            f.material_index = index
-            f.smooth = False
+        verts = list(result["verts"])
+        smallest = min(size)
+        offset = bevel if bevel is not None else min(max(0.005, 0.04 * smallest), 0.02, 0.3 * smallest)
+        edges = set()
+        for v in verts:
+            edges.update(v.link_edges)
+        verts += self._chamfer(edges, offset)
+        self._paint(verts, mat)
+        return self
+
+    def cyl(self, cx, cy, cz, radius, length, mat, axis="Z", segments=16, bevel=None, radius2=None):
+        """Adds a cylinder (or a cone frustum when radius2 is given) centred at (cx, cy, cz) along the axis."""
+        if radius <= 0 or length <= 0:
+            raise ValueError(f"{self.name}: cylinder with non-positive size")
+        rotation = Matrix.Identity(4)
+        if axis == "X":
+            rotation = Matrix.Rotation(1.5707963, 4, "Y")
+        elif axis == "Y":
+            rotation = Matrix.Rotation(1.5707963, 4, "X")
+        matrix = Matrix.Translation((cx, cy, cz)) @ rotation
+        result = bmesh.ops.create_cone(self.bm, cap_ends=True, cap_tris=False, segments=segments,
+                                       radius1=radius, radius2=radius if radius2 is None else radius2,
+                                       depth=length, matrix=matrix, calc_uvs=True)
+        verts = list(result["verts"])
+        rim = set()
+        for v in verts:
+            for f in v.link_faces:
+                if len(f.verts) > 4:
+                    rim.update(f.edges)
+        offset = bevel if bevel is not None else min(0.012, 0.25 * radius, 0.3 * length)
+        verts += self._chamfer(rim, offset)
+        self._paint(verts, mat)
+        return self
+
+    def post(self, cx, cy, z0, z1, radius, mat, segments=12):
+        """An upright round post from z0 to z1."""
+        return self.cyl(cx, cy, (z0 + z1) / 2, radius, z1 - z0, mat, "Z", segments)
+
+    def blob(self, cx, cy, cz, rx, ry, rz, mat, subdivisions=2):
+        """A rounded lump (foliage, fruit, loaves): an icosphere scaled to the given radii."""
+        matrix = Matrix.Translation((cx, cy, cz)) @ Matrix.Diagonal((rx, ry, rz, 1.0))
+        result = bmesh.ops.create_icosphere(self.bm, subdivisions=subdivisions, radius=1.0, matrix=matrix,
+                                            calc_uvs=True)
+        self._paint(result["verts"], mat)
         return self
 
     def build(self, parent=None):
@@ -139,6 +239,17 @@ class MeshBuilder:
             mesh.materials.append(material(slot))
         obj = bpy.data.objects.new(self.name, mesh)
         bpy.context.scene.collection.objects.link(obj)
+        if self.bevel:
+            # Face-weighted normals keep the big faces flat while the chamfers blend between them.
+            mesh.use_auto_smooth = True
+            mesh.auto_smooth_angle = 1.0472     # 60 degrees
+            modifier = obj.modifiers.new("WeightedNormal", "WEIGHTED_NORMAL")
+            modifier.mode = "FACE_AREA"
+            modifier.weight = 50
+            modifier.keep_sharp = True
+        else:
+            for polygon in mesh.polygons:
+                polygon.use_smooth = False
         if parent is not None:
             obj.parent = parent
         return obj
@@ -146,7 +257,7 @@ class MeshBuilder:
 
 def collision_box(name, w, d, h, parent=None):
     """A box collider. The '-convcolonly' suffix tells Godot to import it as a convex collision shape."""
-    b = MeshBuilder(f"{name}_Collision-convcolonly")
+    b = MeshBuilder(f"{name}_Collision-convcolonly", bevel=False)
     b.box(-w / 2, w / 2, -d / 2, d / 2, 0, h, "M_MetalGrey")
     return b.build(parent)
 
@@ -221,7 +332,7 @@ def wall_segment():
     reset_scene()
     name = "wall_segment"
     r = root("SM_Buildings_WallSegment", 1.0, 0.0, WALL_H)
-    MeshBuilder("Wall").box(-0.5, 0.5, -WALL_T / 2, WALL_T / 2, 0, WALL_H, "M_WallPaint").build(r)
+    MeshBuilder("Wall", bevel=False).box(-0.5, 0.5, -WALL_T / 2, WALL_T / 2, 0, WALL_H, "M_WallPaint").build(r)
     finish_wall("Buildings", name)
 
 
@@ -248,7 +359,7 @@ def door_frame(b, half, frame_mat):
 
 def lintel(parent, half):
     """The piece of wall above a door. A separate node so the game can hide it in cutaway view."""
-    MeshBuilder("Lintel").box(-half, half, -WALL_T / 2, WALL_T / 2, DOOR_H, WALL_H, "M_WallPaint").build(parent)
+    MeshBuilder("Lintel", bevel=False).box(-half, half, -WALL_T / 2, WALL_T / 2, DOOR_H, WALL_H, "M_WallPaint").build(parent)
 
 
 def door_single():
@@ -300,7 +411,7 @@ def door_auto_entrance():
         b.box(x0, x0 + 0.04, -0.025, 0.025, 0.06, DOOR_H - 0.04, "M_MetalDark")
         b.box(x1 - 0.04, x1, -0.025, 0.025, 0.06, DOOR_H - 0.04, "M_MetalDark")
     b.build(r)
-    MeshBuilder("Lintel").box(-1.0, 1.0, -WALL_T / 2, WALL_T / 2, DOOR_H + 0.2, WALL_H, "M_WallPaint").build(r)
+    MeshBuilder("Lintel", bevel=False).box(-1.0, 1.0, -WALL_T / 2, WALL_T / 2, DOOR_H + 0.2, WALL_H, "M_WallPaint").build(r)
     empty("ATTACH_Front", (0, -0.5, 0), r)
     finish_wall("Buildings", "door_auto_entrance")
 
@@ -498,13 +609,14 @@ def checkout_belt_3000():
     b.box(w / 2 - 0.03, w / 2, yf, yb, 0.62, 0.74, "M_Steel")
     # Cashier side
     b.box(-0.45, 0.35, yb, yb + 0.30, 0, 0.74, "M_MetalGrey")                     # till desk
-    b.box(0.02, 0.10, yb + 0.10, yb + 0.18, 0.74, 1.10, "M_MetalDark")            # screen pole
+    b.post(0.06, yb + 0.14, 0.74, 1.10, 0.025, "M_MetalDark")                     # screen pole
     b.box(-0.14, 0.26, yb + 0.11, yb + 0.14, 1.00, 1.28, "M_Screen")              # till screen
     b.box(-0.36, -0.20, yb + 0.06, yb + 0.22, 0.74, 0.80, "M_MetalDark")          # card reader
     b.box(-0.02, 0.38, d / 2 - 0.50, d / 2 - 0.10, 0.42, 0.50, "M_Fabric")        # seat
-    b.box(0.14, 0.22, d / 2 - 0.34, d / 2 - 0.26, 0, 0.42, "M_MetalDark")
+    b.post(0.18, d / 2 - 0.30, 0.03, 0.42, 0.03, "M_Steel")
+    b.post(0.18, d / 2 - 0.30, 0, 0.03, 0.20, "M_MetalDark", 16)
     b.box(-0.02, 0.38, d / 2 - 0.14, d / 2 - 0.10, 0.50, 0.90, "M_Fabric")
-    b.box(-w / 2 + 0.02, -w / 2 + 0.06, yb - 0.02, yb + 0.02, 0.82, h, "M_MetalDark")   # lane light pole
+    b.post(-w / 2 + 0.04, yb, 0.82, h - 0.12, 0.018, "M_Steel")                         # lane light pole
     b.box(-w / 2, -w / 2 + 0.16, yb - 0.04, yb + 0.04, h - 0.12, h, "M_Light")
     b.build(r)
     collision_box("Checkout", w, d, 0.9, r)
@@ -548,8 +660,8 @@ def self_checkout_1000():
     b.box(-0.12, 0.00, d / 2 - 0.28, d / 2 - 0.22, 0.95, 1.06, "M_MetalDark")     # card reader
     b.box(0.05, w / 2, -d / 2 + 0.10, d / 2, 0, 0.55, "M_MetalGrey")              # bagging shelf
     b.box(0.07, w / 2 - 0.02, -d / 2 + 0.12, d / 2 - 0.02, 0.55, 0.57, "M_Steel")
-    b.box(-0.27, -0.23, d / 2 - 0.08, d / 2 - 0.04, 1.50, h - 0.08, "M_MetalDark")  # status light pole
-    b.box(-0.30, -0.20, d / 2 - 0.11, d / 2 - 0.01, h - 0.08, h, "M_Light")
+    b.post(-0.25, d / 2 - 0.06, 1.50, h - 0.08, 0.015, "M_Steel")                   # status light pole
+    b.post(-0.25, d / 2 - 0.06, h - 0.08, h, 0.05, "M_LightGreen", 12)
     b.build(r)
     collision_box("SelfCheckout", w, d, 1.5, r)
     empty("ATTACH_Customer", (-0.1, -d / 2 - 0.35, 0), r)
@@ -579,7 +691,7 @@ def window(name, node, span):
         b.box(-half + i - 0.025, -half + i + 0.025, -t, t, SILL_H + 0.04, DOOR_H - 0.05, "M_MetalWhite")
     b.box(-half + 0.05, half - 0.05, -0.012, 0.012, SILL_H + 0.04, DOOR_H - 0.05, "M_Glass")
     b.build(r)
-    MeshBuilder("Apron").box(-half, half, -WALL_T / 2, WALL_T / 2, 0, SILL_H, "M_WallPaint").build(r)
+    MeshBuilder("Apron", bevel=False).box(-half, half, -WALL_T / 2, WALL_T / 2, 0, SILL_H, "M_WallPaint").build(r)
     lintel(r, half)
     finish_wall("Buildings", name)
 
@@ -681,7 +793,8 @@ def roll_cage_1000():
     b.box(-cw / 2, cw / 2, -cd / 2, cd / 2, 0.14, 0.18, "M_Steel")
     for x in (-cw / 2 + 0.03, cw / 2 - 0.09):
         for y in (-cd / 2 + 0.03, cd / 2 - 0.09):
-            b.box(x, x + 0.06, y, y + 0.06, 0, 0.14, "M_PlasticBlack")                     # castors
+            b.cyl(x + 0.03, y + 0.03, 0.05, 0.05, 0.035, "M_PlasticBlack", "X", 12)        # castors
+            b.box(x + 0.015, x + 0.045, y + 0.015, y + 0.045, 0.05, 0.14, "M_Steel")
     for x in (-cw / 2, cw / 2 - 0.025):
         for y in (-cd / 2, 0.0 - 0.0125, cd / 2 - 0.025):
             b.box(x, x + 0.025, y, y + 0.025, 0.18, h, "M_Steel")
@@ -747,8 +860,10 @@ def bakery_mixer_1000():
     b.box(-0.35, 0.35, -0.40, 0.40, 0, 0.12, "M_MetalWhite")
     b.box(-0.20, 0.20, 0.10, 0.40, 0.12, 1.25, "M_MetalWhite")                             # column
     b.box(-0.22, 0.22, -0.35, 0.40, 1.05, h, "M_MetalWhite")                               # head
-    b.box(-0.28, 0.28, -0.38, 0.10, 0.20, 0.70, "M_Steel")                                 # bowl
-    b.box(-0.03, 0.03, -0.17, -0.11, 0.45, 1.05, "M_Steel")                                # hook
+    b.cyl(0, -0.14, 0.45, 0.22, 0.50, "M_Steel", "Z", 24, radius2=0.28)                    # bowl
+    b.post(0, -0.14, 0.69, 0.72, 0.29, "M_Steel", 24)                                      # bowl rim
+    b.post(0, -0.14, 0.60, 1.05, 0.025, "M_Steel", 8)                                      # hook
+    b.post(0, -0.14, 0.98, 1.06, 0.09, "M_MetalGrey", 16)
     b.box(0.22, 0.24, 0.15, 0.30, 1.10, 1.25, "M_AccentRed")                               # stop button
     b.build(r)
     collision_box("Mixer", 0.7, 0.8, h, r)
@@ -894,7 +1009,8 @@ def office_desk_2000():
     b.box(-0.22, 0.22, -0.15, -0.02, 0.74, 0.76, "M_MetalDark")                            # keyboard
     b.box(-0.25, 0.25, 0.22, 0.48, 0.42, 0.50, "M_Fabric")                                 # chair
     b.box(-0.25, 0.25, 0.44, 0.50, 0.50, 0.98, "M_Fabric")
-    b.box(-0.04, 0.04, 0.31, 0.39, 0, 0.42, "M_MetalDark")
+    b.post(0, 0.35, 0.04, 0.42, 0.03, "M_Steel")
+    b.post(0, 0.35, 0, 0.04, 0.24, "M_MetalDark", 16)
     b.build(r)
     collision_box("Desk", w - 0.2, d, 0.75, r)
     empty("ATTACH_Staff", (0, 0.35, 0.5), r)
@@ -929,7 +1045,8 @@ def trolley(b, x, y0):
     b.box(x - 0.22, x + 0.22, y0 + 0.10, y0 + 0.80, 0.14, 0.17, "M_Steel")
     for wx in (x - 0.22, x + 0.16):
         for wy in (y0 + 0.08, y0 + 0.74):
-            b.box(wx, wx + 0.06, wy, wy + 0.06, 0, 0.14, "M_PlasticBlack")
+            b.cyl(wx + 0.03, wy + 0.03, 0.05, 0.05, 0.03, "M_PlasticBlack", "X", 12)
+            b.box(wx + 0.02, wx + 0.04, wy + 0.02, wy + 0.04, 0.05, 0.14, "M_Steel")
     b.box(x - 0.20, x - 0.17, y0 + 0.70, y0 + 0.78, 0.17, 0.98, "M_Steel")
     b.box(x + 0.17, x + 0.20, y0 + 0.70, y0 + 0.78, 0.17, 0.98, "M_Steel")
 
@@ -976,12 +1093,14 @@ def plant_pot_500():
     w, d, h = 0.5, 0.5, 1.4
     r = root("SM_Decorations_PlantPot_500", w, d, h)
     b = MeshBuilder("Plant")
-    b.box(-0.18, 0.18, -0.18, 0.18, 0, 0.40, "M_MetalDark")
-    b.box(-0.16, 0.16, -0.16, 0.16, 0.40, 0.42, "M_Soil")
-    b.box(-0.025, 0.025, -0.025, 0.025, 0.42, 0.90, "M_Wood")
-    for x0, x1, y0, y1, z0, z1 in ((-0.22, 0.22, -0.22, 0.22, 0.80, 1.15), (-0.16, 0.16, -0.16, 0.16, 1.15, h),
-                                   (-0.24, -0.04, -0.10, 0.12, 0.65, 0.85), (0.04, 0.24, -0.12, 0.10, 0.60, 0.82)):
-        b.box(x0, x1, y0, y1, z0, z1, "M_ProduceGreen")
+    b.cyl(0, 0, 0.21, 0.15, 0.42, "M_Terracotta", "Z", 20, radius2=0.20)
+    b.post(0, 0, 0.38, 0.44, 0.215, "M_Terracotta", 20)                                    # rim
+    b.post(0, 0, 0.40, 0.445, 0.18, "M_Soil", 16)
+    b.post(0, 0, 0.44, 0.95, 0.022, "M_Wood", 8)
+    for cx, cy, cz, rx, rz, mat in ((0.0, 0.0, 1.00, 0.22, 0.20, "M_Leaf"), (0.06, -0.05, 1.22, 0.17, 0.17, "M_LeafLight"),
+                                    (-0.12, 0.06, 0.82, 0.13, 0.11, "M_LeafLight"), (0.13, 0.04, 0.80, 0.12, 0.10, "M_Leaf"),
+                                    (-0.03, -0.12, 0.86, 0.12, 0.10, "M_Leaf")):
+        b.blob(cx, cy, cz, rx, rx, rz, mat)
     b.build(r)
     collision_box("Plant", 0.4, 0.4, h, r)
     finish("Decorations", "plant_pot_500", w, d)
@@ -992,9 +1111,12 @@ def litter_bin_500():
     w, d, h = 0.5, 0.5, 0.95
     r = root("SM_Decorations_LitterBin_500", w, d, h)
     b = MeshBuilder("Bin")
-    b.box(-0.2, 0.2, -0.2, 0.2, 0, 0.75, "M_MetalDark")
-    b.box(-0.22, 0.22, -0.22, 0.22, 0.75, h, "M_MetalGrey")
-    b.box(-0.13, 0.13, -0.225, -0.215, 0.80, 0.90, "M_PlasticBlack")
+    b.post(0, 0, 0, 0.72, 0.20, "M_MetalDark", 20)
+    for z in (0.12, 0.60):
+        b.post(0, 0, z, z + 0.03, 0.205, "M_Steel", 20)                                    # bands
+    b.post(0, 0, 0.72, 0.76, 0.17, "M_PlasticBlack", 20)                                   # opening
+    b.post(0, 0, 0.76, 0.80, 0.03, "M_MetalGrey", 8)
+    b.cyl(0, 0, 0.87, 0.22, 0.14, "M_MetalGrey", "Z", 20, radius2=0.14)                    # hood
     b.build(r)
     collision_box("Bin", 0.44, 0.44, h, r)
     finish("Decorations", "litter_bin_500", w, d)
@@ -1010,7 +1132,7 @@ def promo_stand_1000():
     for x0, x1, y0, y1 in ((-0.45, 0.45, -0.45, -0.42), (-0.45, 0.45, 0.42, 0.45), (-0.45, -0.42, -0.42, 0.42), (0.42, 0.45, -0.42, 0.42)):
         b.box(x0, x1, y0, y1, 0.10, 0.80, "M_AccentRed")
     b.box(-0.42, 0.42, -0.42, 0.42, 0.10, 0.55, "M_MetalWhite")
-    b.box(-0.02, 0.02, -0.02, 0.02, 0.55, 1.20, "M_MetalDark")
+    b.post(0, 0, 0.55, 1.20, 0.018, "M_Steel", 8)
     b.box(-0.30, 0.30, -0.015, 0.015, 1.20, h, "M_ShelfEdge")                              # price sign
     b.build(r)
     collision_box("Stand", 0.9, 0.9, 0.8, r)
@@ -1024,8 +1146,10 @@ def bollard_500():
     w, d, h = 0.5, 0.5, 1.0
     r = root("SM_External_Bollard_500", w, d, h)
     b = MeshBuilder("Bollard")
-    b.box(-0.08, 0.08, -0.08, 0.08, 0, h, "M_MetalDark")
-    b.box(-0.085, 0.085, -0.085, 0.085, 0.70, 0.85, "M_ShelfEdge")
+    b.post(0, 0, 0, h - 0.02, 0.08, "M_MetalDark", 16)
+    b.blob(0, 0, h - 0.04, 0.08, 0.08, 0.04, "M_MetalDark")
+    b.post(0, 0, 0.70, 0.85, 0.084, "M_ShelfEdge", 16)
+    b.post(0, 0, 0, 0.03, 0.12, "M_MetalGrey", 16)
     b.build(r)
     collision_box("Bollard", 0.2, 0.2, h, r)
     finish("External", "bollard_500", w, d)
@@ -1037,11 +1161,11 @@ def goods_in_point_500():
     w, d, h = 0.5, 0.5, 2.2
     r = root("SM_External_GoodsInPoint_500", w, d, h)
     b = MeshBuilder("Sign")
-    b.box(-0.04, 0.04, -0.04, 0.04, 0, h, "M_MetalGrey")
+    b.post(0, 0, 0, h, 0.035, "M_MetalGrey")
     b.box(-0.22, 0.22, -0.05, 0.05, 1.55, 2.15, "M_AccentBlue")
     b.box(-0.18, 0.18, -0.055, 0.055, 1.90, 2.08, "M_MetalWhite")
     b.box(-0.18, 0.18, -0.055, 0.055, 1.62, 1.84, "M_ShelfEdge")
-    b.box(-0.15, 0.15, -0.15, 0.15, 0, 0.06, "M_MetalDark")
+    b.post(0, 0, 0, 0.05, 0.15, "M_MetalDark", 16)
     b.build(r)
     collision_box("Sign", 0.3, 0.3, h, r)
     finish("External", "goods_in_point_500", w, d)
@@ -1056,16 +1180,22 @@ def delivery_lorry():
     # Chassis and wheels.
     b.box(-0.9, 0.9, -3.9, 3.9, 0.45, 0.75, "M_MetalDark")
     for y in (-2.9, -1.9, 2.6):
-        b.box(-1.2, -0.85, y - 0.48, y + 0.48, 0.0, 0.96, "M_PlasticBlack")
-        b.box(0.85, 1.2, y - 0.48, y + 0.48, 0.0, 0.96, "M_PlasticBlack")
+        for x in (-1.03, 1.03):
+            b.cyl(x, y, 0.48, 0.48, 0.34, "M_Tyre", "X", 24, bevel=0.05)
+            b.cyl(x + (0.16 if x > 0 else -0.16), y, 0.48, 0.26, 0.04, "M_Steel", "X", 16)
+            b.box(x - 0.20, x + 0.20, y - 0.58, y + 0.58, 1.00, 1.06, "M_MetalDark")       # mudguard
     # The box body with a coloured band and a roller door at the back.
-    b.box(-1.22, 1.22, -3.95, 1.75, 0.80, 3.40, "M_MetalWhite")
+    b.box(-1.22, 1.22, -3.95, 1.75, 0.80, 3.40, "M_MetalWhite", bevel=0.05)
     b.box(-1.23, 1.23, -3.95, 1.75, 1.55, 2.05, "M_AccentGreen")
     b.box(-1.05, 1.05, -3.97, -3.94, 0.90, 3.20, "M_MetalGrey")
     b.box(-1.22, 1.22, -3.99, -3.60, 0.62, 0.80, "M_MetalDark")
     # The cab.
-    b.box(-1.15, 1.15, 1.90, 3.90, 0.75, 2.70, "M_AccentGreen")
-    b.box(-1.16, 1.16, 2.75, 3.92, 1.60, 2.50, "M_Glass")
+    b.box(-1.15, 1.15, 1.90, 3.90, 0.75, 2.70, "M_AccentGreen", bevel=0.12)
+    b.box(-1.16, 1.16, 2.75, 3.92, 1.60, 2.50, "M_GlassDark", bevel=0.10)
+    b.box(-1.05, 1.05, 2.05, 3.60, 2.70, 2.95, "M_MetalWhite", bevel=0.10)                 # wind deflector
+    for x in (-1.32, 1.24):
+        b.box(x, x + 0.08, 3.55, 3.62, 1.75, 2.25, "M_MetalDark")                          # mirrors
+    b.box(-1.18, 1.18, 3.86, 3.98, 0.45, 0.80, "M_MetalDark", bevel=0.04)                  # bumper
     b.box(-1.05, 1.05, 3.90, 3.95, 0.80, 1.30, "M_MetalDark")
     b.box(-1.05, -0.70, 3.92, 3.96, 0.95, 1.20, "M_Light")
     b.box(0.70, 1.05, 3.92, 3.96, 0.95, 1.20, "M_Light")
@@ -1107,6 +1237,144 @@ def cycle_rack_2000():
     b.build(r)
     collision_box("Rack", w, d, h, r)
     finish("External", "cycle_rack_2000", w, d)
+
+
+# --------------------------------------------------------------------------------------------
+# People
+# --------------------------------------------------------------------------------------------
+
+# The people shader (godot/Assets/Shaders/person.gdshader) colours and animates one shared figure. It reads
+# each face's UV as two numbers: U = limb / 8 (0 body, 1 left leg, 2 right leg, 3 left arm, 4 right arm) and
+# V = part / 8 (0 top, 1 trousers, 2 skin, 3 hair, 4 shoes, 5 sleeves). A hand-modelled figure that keeps
+# this UV convention, the 1.72 m height and the -Y facing drops in with no code changes.
+LIMB_BODY, LIMB_LEG_L, LIMB_LEG_R, LIMB_ARM_L, LIMB_ARM_R = 0, 1, 2, 3, 4
+PART_TOP, PART_TROUSERS, PART_SKIN, PART_HAIR, PART_SHOES, PART_SLEEVES = 0, 1, 2, 3, 4, 5
+HIP_HEIGHT = 0.86
+SHOULDER_HEIGHT = 1.40
+
+
+def person():
+    """The shared customer and staff figure, 1.72 m tall, facing -Y, standing with arms by the sides."""
+    reset_scene()
+    r = root("SM_Characters_Person", 0.5, 0.5, 1.72)
+    b = MeshBuilder("Person")
+
+    def tag(limb, part):
+        b.tag = ((limb + 0.5) / 8.0, (part + 0.5) / 8.0)
+
+    for side, leg, arm in ((-1, LIMB_LEG_L, LIMB_ARM_L), (1, LIMB_LEG_R, LIMB_ARM_R)):
+        x = side * 0.088
+        tag(leg, PART_SHOES)
+        b.box(x - 0.052, x + 0.052, -0.165, 0.075, 0.0, 0.075, "M_Person", bevel=0.02)
+        tag(leg, PART_TROUSERS)
+        b.loft(x, 0.0, [(0.06, 0.052, 0.062), (0.46, 0.060, 0.068), (HIP_HEIGHT, 0.082, 0.092)], "M_Person")
+        ax = side * 0.228
+        tag(arm, PART_SLEEVES)
+        b.loft(ax, 0.0, [(1.04, 0.040, 0.044), (1.24, 0.048, 0.054), (SHOULDER_HEIGHT, 0.055, 0.062),
+                         (SHOULDER_HEIGHT + 0.035, 0.035, 0.040)], "M_Person", 8)
+        tag(arm, PART_SKIN)
+        b.loft(ax, -0.005, [(0.80, 0.030, 0.038), (0.86, 0.036, 0.042), (1.05, 0.036, 0.040)], "M_Person", 8)
+    tag(LIMB_BODY, PART_TROUSERS)
+    b.loft(0.0, 0.0, [(0.78, 0.150, 0.095), (0.86, 0.168, 0.105), (0.97, 0.160, 0.100)], "M_Person", 12)
+    tag(LIMB_BODY, PART_TOP)
+    b.loft(0.0, 0.0, [(0.94, 0.166, 0.106), (1.10, 0.158, 0.100), (1.30, 0.185, 0.112), (1.41, 0.180, 0.100),
+                      (1.455, 0.075, 0.062)], "M_Person", 12)
+    tag(LIMB_BODY, PART_SKIN)
+    b.loft(0.0, 0.0, [(1.44, 0.048, 0.050), (1.53, 0.046, 0.050)], "M_Person", 8)
+    b.blob(0.0, -0.005, 1.605, 0.098, 0.108, 0.122, "M_Person")
+    tag(LIMB_BODY, PART_HAIR)
+    b.blob(0.0, 0.022, 1.635, 0.104, 0.108, 0.108, "M_Person")
+    b.tag = None
+    b.build(r)
+    finish("Characters", "person", 0.5, 0.5)
+
+
+# --------------------------------------------------------------------------------------------
+# Product packs
+# --------------------------------------------------------------------------------------------
+
+# Every pack shape fills a 1 m cube centred on the origin; the game scales it to the product's real size.
+# The product shader (godot/Assets/Shaders/product.gdshader) colours the parts from the product's own colour.
+# It reads V of each face's UV as part / 8.
+PACK_BODY, PACK_LABEL, PACK_CAP, PACK_METAL, PACK_TRAY, PACK_PRINTED = 0, 1, 2, 3, 4, 5
+
+
+def pack(name, shape):
+    reset_scene()
+    r = root("SM_Products_" + name.title().replace("_", ""), 1.0, 1.0, 1.0)
+    b = MeshBuilder("Pack")
+
+    def part(index):
+        b.tag = (0.5 / 8.0, (index + 0.5) / 8.0)
+
+    shape(b, part)
+    b.tag = None
+    b.build(r)
+    finish_wall("Products", name)      # no footprint to validate: packs are scaled by the game
+
+
+def _profile(b, part, spans, segments):
+    """A round pack from (part, [(z, radius), ...]) spans, kept to very few triangles: thousands are on screen."""
+    for index, rings in spans:
+        part(index)
+        b.loft(0, 0, [(z, radius, radius) for z, radius in rings], "M_Person", segments)
+
+
+def pack_box(b, part):
+    part(PACK_PRINTED)
+    b.box(-0.5, 0.5, -0.5, 0.5, -0.5, 0.5, "M_Person", bevel=0)
+
+
+def pack_bottle(b, part):
+    _profile(b, part, [(PACK_BODY, [(-0.5, 0.47), (-0.22, 0.49)]),
+                       (PACK_LABEL, [(-0.22, 0.5), (0.08, 0.5)]),
+                       (PACK_BODY, [(0.08, 0.49), (0.26, 0.30), (0.40, 0.15)]),
+                       (PACK_CAP, [(0.40, 0.19), (0.50, 0.19)])], 6)
+
+
+def pack_can(b, part):
+    _profile(b, part, [(PACK_LABEL, [(-0.5, 0.5), (0.46, 0.5)]), (PACK_METAL, [(0.46, 0.5), (0.5, 0.44)])], 8)
+
+
+def pack_jar(b, part):
+    _profile(b, part, [(PACK_BODY, [(-0.5, 0.48), (-0.28, 0.49)]),
+                       (PACK_LABEL, [(-0.28, 0.5), (0.12, 0.5)]),
+                       (PACK_BODY, [(0.12, 0.49), (0.30, 0.42)]),
+                       (PACK_CAP, [(0.28, 0.46), (0.5, 0.46)])], 8)
+
+
+def pack_tub(b, part):
+    _profile(b, part, [(PACK_LABEL, [(-0.5, 0.38), (0.36, 0.48)]), (PACK_CAP, [(0.36, 0.5), (0.5, 0.5)])], 8)
+
+
+def pack_bag(b, part):
+    part(PACK_PRINTED)
+    b.blob(0, 0, -0.04, 0.5, 0.5, 0.46, "M_Person", subdivisions=1)
+    part(PACK_BODY)
+    b.box(-0.40, 0.40, -0.08, 0.08, 0.30, 0.5, "M_Person", bevel=0)       # crimped top
+
+
+def pack_tray(b, part):
+    part(PACK_TRAY)
+    b.loft(0, 0, [(-0.5, 0.60, 0.60), (-0.05, 0.70, 0.70)], "M_Person", 4)
+    part(PACK_BODY)
+    b.box(-0.36, 0.36, -0.36, 0.36, -0.05, 0.34, "M_Person", bevel=0)
+    part(PACK_LABEL)
+    b.box(-0.20, 0.20, -0.20, 0.20, 0.34, 0.40, "M_Person", bevel=0)
+
+
+def pack_round(b, part):
+    part(PACK_BODY)
+    b.blob(0, 0, 0, 0.5, 0.5, 0.5, "M_Person", subdivisions=1)
+
+
+PACKS = {"product_box": pack_box, "product_bottle": pack_bottle, "product_can": pack_can, "product_jar": pack_jar,
+         "product_tub": pack_tub, "product_bag": pack_bag, "product_tray": pack_tray, "product_round": pack_round}
+
+
+def packs():
+    for name, shape in PACKS.items():
+        pack(name, shape)
 
 
 # --------------------------------------------------------------------------------------------
@@ -1165,6 +1433,8 @@ def main():
     delivery_lorry()
     trolley_shelter_3000()
     cycle_rack_2000()
+    person()
+    packs()
     print("[done] all placeholder assets generated")
 
 

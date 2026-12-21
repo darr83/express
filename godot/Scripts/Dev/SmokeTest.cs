@@ -339,6 +339,8 @@ public partial class SmokeTest : Node
             Check(_main.UI.CustomerCard.Customer is not null, "clicking a customer opens their card");
         }
 
+        // "--keep-save" leaves this busy store in the last slot, for the gallery mode (Dev/Gallery.cs).
+        if (Array.IndexOf(OS.GetCmdlineUserArgs(), "--keep-save") >= 0) GameRoot.Instance.SaveToSlot(Gallery.Slot, "Gallery");
         _main.CameraRig.Zoom(0.5f);
         await Frames(50);
         if (_screenshotDir is not null) await Screenshot("9_customers");

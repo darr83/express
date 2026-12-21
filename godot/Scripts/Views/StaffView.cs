@@ -13,8 +13,7 @@ namespace SupermarketTycoon.Views;
 public partial class StaffView : Node3D
 {
     private MultiMesh _bodies = null!;
-    private MultiMesh _heads = null!;
-    private MultiMesh _tabards = null!;
+    private readonly Gait _gait = new();
     private MultiMesh _boxes = null!;
     private Simulation? _sim;
 
@@ -37,10 +36,8 @@ public partial class StaffView : Node3D
 
     public override void _Ready()
     {
-        _bodies = Add("Bodies", new CapsuleMesh { Radius = 0.19f, Height = 1.5f, RadialSegments = 10, Rings = 3 }, true);
-        _heads = Add("Heads", new SphereMesh { Radius = 0.135f, Height = 0.27f, RadialSegments = 10, Rings = 5 }, true);
-        _tabards = Add("Tabards", new BoxMesh { Size = new Vector3(0.36f, 0.5f, 0.42f) }, false);
-        _boxes = Add("Boxes", new BoxMesh { Size = new Vector3(0.42f, 0.3f, 0.32f) }, false);
+        _bodies = PersonFigure.AddCrowd(this, "Bodies");
+        _boxes = Add("Boxes", new BoxMesh { Size = new Vector3(0.42f, 0.3f, 0.32f) }, true);
     }
 
     private MultiMesh Add(string name, Mesh mesh, bool shadows)
@@ -69,8 +66,7 @@ public partial class StaffView : Node3D
         if (_sim is null) return;
         var team = _sim.Staff.Employees;
         Ensure(_bodies, team.Count);
-        Ensure(_heads, team.Count);
-        Ensure(_tabards, team.Count);
+        _gait.BeginFrame();
         Ensure(_boxes, team.Count);
 
         int shown = 0, boxes = 0;
@@ -78,24 +74,27 @@ public partial class StaffView : Node3D
         {
             if (!IsOnPremises(e)) continue;
             var at = new Vector3(e.X, 0, e.Z);
-            var basis = new Basis(Vector3.Up, Mathf.Atan2(e.DirX, e.DirZ));
-            _bodies.SetInstanceTransform(shown, new Transform3D(basis, at + new Vector3(0, 0.75f, 0)));
-            _bodies.SetInstanceColor(shown, UniformOf(e.Role).SrgbToLinear());
-            _heads.SetInstanceTransform(shown, new Transform3D(basis, at + new Vector3(0, 1.6f, 0)));
-            _heads.SetInstanceColor(shown, new Color("#e0ac84").SrgbToLinear());
-            _tabards.SetInstanceTransform(shown, new Transform3D(basis, at + new Vector3(0, 1.05f, 0)));
-            _tabards.SetInstanceColor(shown, (e.Role == StaffRole.Manager || e.Senior ? new Color("#c9a227") : e.Role == StaffRole.Security ? new Color("#d8e830") : new Color("#f2e9c9")).SrgbToLinear());
+            float yaw = Mathf.Atan2(e.DirX, e.DirZ);
+            var basis = new Basis(Vector3.Up, yaw);
+            uint h = (uint)e.Id * 2246822519u;
+            bool carrying = e.CarriedUnits > 0;
+            Color tabard = e.Role == StaffRole.Manager || e.Senior ? new Color("#c9a227") : e.Role == StaffRole.Security ? new Color("#d8e830") : new Color("#f2e9c9");
+            _bodies.SetInstanceTransform(shown, new Transform3D(PersonFigure.Build(yaw, h), at));
+            _bodies.SetInstanceColor(shown, PersonFigure.Top(UniformOf(e.Role), tabard));
+            _bodies.SetInstanceCustomData(shown, PersonFigure.Custom(
+                new Color("#1d1f26"),
+                PersonFigure.Skin[(h >> 8) % (uint)PersonFigure.Skin.Length],
+                PersonFigure.Hair[(h >> 16) % (uint)PersonFigure.Hair.Length],
+                _gait.Advance(e.Id, at, (float)delta), carrying));
             shown++;
-            if (e.CarriedUnits <= 0) continue;
-            _boxes.SetInstanceTransform(boxes, new Transform3D(basis, at + basis * new Vector3(0, 0.95f, 0.36f)));
+            if (!carrying) continue;
+            _boxes.SetInstanceTransform(boxes, new Transform3D(basis, at + basis * new Vector3(0, 1.05f, 0.40f)));
             _boxes.SetInstanceColor(boxes, new Color("#b98c56").SrgbToLinear());
             boxes++;
         }
 
         DrawnCount = shown;
         _bodies.VisibleInstanceCount = shown;
-        _heads.VisibleInstanceCount = shown;
-        _tabards.VisibleInstanceCount = shown;
         _boxes.VisibleInstanceCount = boxes;
     }
 

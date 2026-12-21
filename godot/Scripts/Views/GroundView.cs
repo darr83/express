@@ -16,8 +16,9 @@ public partial class GroundView : Node3D
     public override void _Ready()
     {
         _plotMaterial = new ShaderMaterial { Shader = GridShader };
-        _plotMaterial.SetShaderParameter("base_tint", new Color("#6f8f5a"));
+        _plotMaterial.SetShaderParameter("base_tint", new Color("#5f8f47"));
         _plotMaterial.SetShaderParameter("roughness", 0.95f);
+        _plotMaterial.SetShaderParameter("fixed_pattern", 6);
         SetGridVisible(true);
 
         _plot = CreatePlot();
@@ -38,9 +39,19 @@ public partial class GroundView : Node3D
     {
         Name = "Surroundings",
         Mesh = new PlaneMesh { Size = new Vector2(2000, 2000) },
-        MaterialOverride = new StandardMaterial3D { AlbedoColor = new Color("#4f6b45"), Roughness = 1f },
+        MaterialOverride = SurroundMaterial(),
         CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
     };
+
+    private static ShaderMaterial SurroundMaterial()
+    {
+        var material = new ShaderMaterial { Shader = GridShader };
+        material.SetShaderParameter("base_tint", new Color("#4b7340"));
+        material.SetShaderParameter("fixed_pattern", 6);
+        material.SetShaderParameter("grid_strength", 0f);
+        material.SetShaderParameter("minor_strength", 0f);
+        return material;
+    }
 
     public void Bind(Simulation sim)
     {
@@ -53,7 +64,7 @@ public partial class GroundView : Node3D
 
     public void SetGridVisible(bool visible)
     {
-        _plotMaterial.SetShaderParameter("grid_strength", visible ? 0.22f : 0f);
-        _plotMaterial.SetShaderParameter("minor_strength", visible ? 0.08f : 0f);
+        _plotMaterial.SetShaderParameter("grid_strength", visible ? 0.13f : 0f);
+        _plotMaterial.SetShaderParameter("minor_strength", visible ? 0.04f : 0f);
     }
 }
