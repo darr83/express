@@ -257,6 +257,8 @@ CameraRig (Node3D)           ← position = focus point on ground; handles pan
 
 So that the game is playable before hand-modelled art exists, a **parametric Blender Python generator** (`art/Blender/_Scripts/generate_placeholders.py`, run with `blender -b --factory-startup -P art/Blender/_Scripts/generate_placeholders.py`) produces clean, correctly-scaled, correctly-pivoted low-poly models for walls, doors, gondolas, chillers, freezers and checkouts. They follow every rule above, so swapping in hand-made art later is a re-export, not a code change.
 
+The generator has since grown into the art pipeline for the whole game. Its `MeshBuilder` gives every box a chamfer and the finished mesh face-weighted normals, has cylinders, lofted round forms and rounded blobs, and nudges each box a fraction of a millimetre so two never share a face. It also builds the shared person figure and the pack shapes for products; those mark their parts through UVs that the `person.gdshader` and `product.gdshader` shaders read, so one MultiMesh draws a crowd or a shelf of stock with per-instance colours. Floors, walls and ground get their patterns from world-space shaders (`grid_surface.gdshader`, `wall_surface.gdshader`), chosen per tile or wall face through MultiMesh custom data.
+
 ### 4.4 Products at scale
 
 A full hypermarket can show 50,000+ individual product items on shelves. They cannot be individual nodes.

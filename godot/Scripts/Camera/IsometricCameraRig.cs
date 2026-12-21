@@ -86,6 +86,13 @@ public partial class IsometricCameraRig : Node3D
         ViewRotated?.Invoke();
     }
 
+    /// <summary>Moves the view to look at a point on the ground and sets how many metres the view is tall.</summary>
+    public void LookAt(Vector3 ground, float size)
+    {
+        _focusTarget = new Vector3(ground.X, 0, ground.Z);
+        _sizeTarget = Mathf.Clamp(size, MinSize, MaxSize);
+    }
+
     public void Zoom(float factor) => _sizeTarget = Mathf.Clamp(_sizeTarget * factor, MinSize, MaxSize);
 
     /// <summary>The point on the ground (y = 0) under a screen position, or null if the ray is parallel to it.</summary>

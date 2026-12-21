@@ -26,6 +26,7 @@ public partial class FloorView : Node3D
         {
             TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
             UseColors = true,
+            UseCustomData = true,
             Mesh = new PlaneMesh { Size = Vector2.One },
         };
         _instance = new MultiMeshInstance3D
@@ -85,6 +86,7 @@ public partial class FloorView : Node3D
                 _multiMesh.SetInstanceTransform(i, new Transform3D(Basis.Identity, new Vector3(x + 0.5f, 0f, z + 0.5f)));
                 // Instance colours are used as-is by the renderer, so convert from sRGB to linear here.
                 _multiMesh.SetInstanceColor(i, _assets.FloorColor(material).SrgbToLinear());
+                _multiMesh.SetInstanceCustomData(i, new Color(_assets.FloorPattern(material), 0, 0, 0));
                 i++;
             }
         }

@@ -58,12 +58,13 @@ public partial class WallView : Node3D
         {
             TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
             UseColors = true,
+            UseCustomData = true,
         };
         _instance = new MultiMeshInstance3D
         {
             Name = "WallSegments",
             Multimesh = _multiMesh,
-            MaterialOverride = new StandardMaterial3D { VertexColorUseAsAlbedo = true, Roughness = 0.9f },
+            MaterialOverride = new ShaderMaterial { Shader = GD.Load<Shader>("res://Assets/Shaders/wall_surface.gdshader") },
         };
         AddChild(_instance);
         _openingsRoot = new Node3D { Name = "Openings" };
@@ -149,8 +150,10 @@ public partial class WallView : Node3D
             Transform3D whole = WallGeometry.Transform(b, e, scale);
             _multiMesh.SetInstanceTransform(i * 2, whole * negativeHalf);
             _multiMesh.SetInstanceColor(i * 2, _assets.WallColor(w.NegativeFace).SrgbToLinear());
+            _multiMesh.SetInstanceCustomData(i * 2, new Color(_assets.WallPattern(w.NegativeFace), 0, 0, 0));
             _multiMesh.SetInstanceTransform(i * 2 + 1, whole * positiveHalf);
             _multiMesh.SetInstanceColor(i * 2 + 1, _assets.WallColor(w.PositiveFace).SrgbToLinear());
+            _multiMesh.SetInstanceCustomData(i * 2 + 1, new Color(_assets.WallPattern(w.PositiveFace), 0, 0, 0));
         }
 
         // Doors and windows. There are few of them, so they are simply rebuilt.

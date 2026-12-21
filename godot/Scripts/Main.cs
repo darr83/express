@@ -46,11 +46,15 @@ public partial class Main : Node3D
         _sun = new DirectionalLight3D
         {
             Name = "Sun",
-            RotationDegrees = new Vector3(-52f, -25f, 0f),
-            LightEnergy = 1.0f,
+            RotationDegrees = new Vector3(-50f, -28f, 0f),
+            LightColor = new Color("#fff4e0"),
+            LightEnergy = 1.15f,
+            LightAngularDistance = 0f,
             ShadowEnabled = true,
             DirectionalShadowMode = DirectionalLight3D.ShadowMode.Orthogonal,
-            ShadowBlur = 1.2f,
+            DirectionalShadowMaxDistance = 260f,
+            ShadowBlur = 1.3f,
+            ShadowOpacity = 0.82f,
         };
         AddChild(_sun);
 
@@ -93,6 +97,7 @@ public partial class Main : Node3D
         BindSimulation();
 
         if (SmokeTest.Requested) AddChild(new SmokeTest { Name = "SmokeTest" });
+        if (Gallery.Requested) AddChild(new Gallery { Name = "Gallery" });
     }
 
     public override void _ExitTree() => GameRoot.Instance.SimulationReplaced -= BindSimulation;
@@ -177,16 +182,32 @@ public partial class Main : Node3D
         UI.RefreshViewButtons();
     }
 
+    /// <summary>"--plain-render" turns the screen-space effects off, for automated runs on machines without a graphics card.</summary>
+    private static bool PlainRender => System.Array.IndexOf(OS.GetCmdlineUserArgs(), "--plain-render") >= 0;
+
     private static Godot.Environment CreateEnvironment() => new()
     {
         BackgroundMode = Godot.Environment.BGMode.Color,
         BackgroundColor = new Color("#9cc3e0"),
         AmbientLightSource = Godot.Environment.AmbientSource.Color,
-        AmbientLightColor = new Color("#dfe8f2"),
-        AmbientLightEnergy = 0.45f,
-        TonemapMode = Godot.Environment.ToneMapper.Filmic,
-        SsaoEnabled = true,
-        SsaoRadius = 0.6f,
-        SsaoIntensity = 1.6f,
+        AmbientLightColor = new Color("#cfe0f5"),
+        AmbientLightEnergy = 0.5f,
+        // Reflections come from a soft procedural sky so metal, glass and polished floors have something to catch.
+        Sky = new Sky { SkyMaterial = new ProceduralSkyMaterial { SkyTopColor = new Color("#5d8fc9"), SkyHorizonColor = new Color("#cfe2f2"), GroundBottomColor = new Color("#56704a"), GroundHorizonColor = new Color("#cfe2f2"), SunAngleMax = 20f } },
+        ReflectedLightSource = Godot.Environment.ReflectionSource.Sky,
+        TonemapMode = Godot.Environment.ToneMapper.Aces,
+        TonemapExposure = 0.95f,
+        TonemapWhite = 6.0f,
+        SsaoEnabled = !PlainRender,
+        SsaoRadius = 0.9f,
+        SsaoIntensity = 2.2f,
+        SsaoPower = 1.4f,
+        GlowEnabled = !PlainRender,
+        GlowIntensity = 0.35f,
+        GlowBloom = 0.02f,
+        GlowHdrThreshold = 1.1f,
+        AdjustmentEnabled = true,
+        AdjustmentContrast = 1.06f,
+        AdjustmentSaturation = 1.1f,
     };
 }
