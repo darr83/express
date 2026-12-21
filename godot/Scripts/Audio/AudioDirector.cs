@@ -74,7 +74,6 @@ public partial class AudioDirector : Node
         _sounds["click"] = Tone(0.045, t => Math.Sin(t * 2 * Math.PI * 1400) * Decay(t, 0.012) * 0.35);
         _sounds["place"] = Tone(0.16, t => (Math.Sin(t * 2 * Math.PI * (150 - 260 * t)) * 0.8 + Noise(t) * 0.25 * Decay(t, 0.01)) * Decay(t, 0.05) * 0.6);
         _sounds["remove"] = Tone(0.14, t => Noise(t) * Decay(t, 0.035) * 0.3 + Math.Sin(t * 2 * Math.PI * 220) * Decay(t, 0.04) * 0.25);
-        _sounds["error"] = Tone(0.2, t => Math.Sign(Math.Sin(t * 2 * Math.PI * 140)) * (t < 0.18 ? 1 : 0) * 0.16);
         _sounds["till"] = Tone(0.12, t => Math.Sin(t * 2 * Math.PI * 1960) * Decay(t, 0.03) * 0.22);
         _sounds["chime"] = Tone(0.5, t => (Math.Sin(t * 2 * Math.PI * 880) * Decay(t, 0.16) + (t > 0.12 ? Math.Sin((t - 0.12) * 2 * Math.PI * 1320) * Decay(t - 0.12, 0.18) : 0)) * 0.25);
         _sounds["alert"] = Tone(0.5, t => (Math.Sin(t * 2 * Math.PI * 520) * Decay(t, 0.14) + (t > 0.16 ? Math.Sin((t - 0.16) * 2 * Math.PI * 390) * Decay(t - 0.16, 0.2) : 0)) * 0.3);

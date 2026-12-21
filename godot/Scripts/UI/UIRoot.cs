@@ -544,7 +544,6 @@ public partial class UIRoot : CanvasLayer
 
     private void OnMessage(string text, bool isError)
     {
-        if (isError && text.Length > 0) Audio.AudioDirector.Instance?.Play("error", 0.4);
         _message.Text = text;
         _message.AddThemeColorOverride("font_color", isError ? new Color("#ff7b6b") : new Color("#c8f0c8"));
     }
