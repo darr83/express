@@ -709,11 +709,15 @@ public sealed class StoreStock
     /// <summary>True for products the store makes for itself (the bakery), which fill-up ordering leaves alone.</summary>
     public Func<int, bool>? MadeInStore { get; set; }
 
-    /// <summary>Whole cases needed so the product's shelf space can be filled, allowing for what is already in the store or on its way.</summary>
+    /// <summary>
+    /// Whole cases needed so the product's shelf space can be filled, allowing for what is already in the
+    /// store or on its way, and for a day's sales going out of the door while the order is on the road.
+    /// </summary>
     public int CasesToFill(int product)
     {
         if (MadeInStore?.Invoke(product) == true) return 0;
-        int missing = _shelfCapacity[product] - _shelfUnits[product] - _warehouse[product].Total - _onOrder[product] - _goodsIn[product].Total;
+        int dailySales = SoldThisWeek(product) / Math.Clamp(_clock.Day + 1, 1, SalesDays);
+        int missing = _shelfCapacity[product] + dailySales - _shelfUnits[product] - _warehouse[product].Total - _onOrder[product] - _goodsIn[product].Total;
         int size = _catalog[product].CaseSize;
         return missing <= 0 ? 0 : (missing + size - 1) / size;
     }
@@ -727,7 +731,9 @@ public sealed class StoreStock
         int cases = 0;
         long cost = 0;
         StockError problem = StockError.None;
-        foreach (int product in products ?? RangedProducts())
+        // What is closest to running out is ordered first, so when storage or money is short it is not
+        // always the same departments, at the end of the catalogue, that go without.
+        foreach (int product in EmptiestFirst(products ?? RangedProducts()))
         {
             int need = CasesToFill(product);
             if (need == 0) continue;
@@ -754,6 +760,21 @@ public sealed class StoreStock
         }
 
         return (cases, cost, problem);
+    }
+
+    private List<int> EmptiestFirst(IEnumerable<int> products)
+    {
+        var order = new List<(double Cover, int Product)>();
+        foreach (int p in products)
+        {
+            int held = _shelfUnits[p] + _warehouse[p].Total + _onOrder[p] + _goodsIn[p].Total;
+            order.Add((_shelfCapacity[p] == 0 ? 1.0 : (double)held / _shelfCapacity[p], p));
+        }
+
+        order.Sort();
+        var sorted = new List<int>(order.Count);
+        foreach ((double _, int p) in order) sorted.Add(p);
+        return sorted;
     }
 
     private IEnumerable<int> RangedProducts()

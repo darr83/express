@@ -45,7 +45,7 @@ public partial class FixturePanel : PanelContainer
         SetAnchorsAndOffsetsPreset(LayoutPreset.RightWide);
         OffsetTop = 96;
         OffsetBottom = -44;
-        OffsetLeft = -430;
+        OffsetLeft = -500;
         OffsetRight = -8;
         GrowHorizontal = GrowDirection.Begin;
 
@@ -200,11 +200,11 @@ public partial class FixturePanel : PanelContainer
                     int product = facing.Product;
                     var row = new HBoxContainer();
                     row.AddThemeConstantOverride("separation", 4);
-                    row.AddChild(new ColorRect { Color = _assets.ProductColor(product), CustomMinimumSize = new Vector2(10, 18) });
+                    row.AddChild(UIRoot.PackPicture(_assets, product, 26));
                     row.AddChild(new Label
                     {
                         Text = p.DisplayName,
-                        ClipText = true,
+                        TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis,
                         SizeFlagsHorizontal = SizeFlags.ExpandFill,
                         TooltipText = $"{p.DisplayName}\nSells for {Finance.FormatPrice(stock.RetailPrice(product))}, costs {Finance.FormatPrice(stock.CostPrice(product))}\n{stock.WarehouseUnits(product)} in the warehouse",
                         MouseFilter = MouseFilterEnum.Stop,
@@ -215,7 +215,7 @@ public partial class FixturePanel : PanelContainer
                     row.AddChild(UIRoot.MakeButton("−", "One facing fewer", () => Report(_sim.Stock.RemoveFacings(_objectId, captured, product, 1))));
                     row.AddChild(new Label { Text = facing.Facings.ToString(), TooltipText = "Facings: packs side by side at the front of the shelf" , MouseFilter = MouseFilterEnum.Stop });
                     row.AddChild(UIRoot.MakeButton("+", "One facing more", () => Report(_sim.Stock.Allocate(_objectId, captured, product, 1))));
-                    row.AddChild(UIRoot.MakeButton("✕", "Take this product off the shelf", () => Report(_sim.Stock.RemoveFacings(_objectId, captured, product))));
+                    row.AddChild(UIRoot.MakeButton("×", "Take this product off the shelf", () => Report(_sim.Stock.RemoveFacings(_objectId, captured, product))));
                     _shelves.AddChild(row);
                 }
             }

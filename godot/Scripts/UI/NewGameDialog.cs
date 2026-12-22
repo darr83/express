@@ -20,7 +20,9 @@ public partial class NewGameDialog : Control
     };
 
     private LineEdit _name = null!;
+    private OptionButton _start = null!;
     private OptionButton _money = null!;
+    private Button _back = null!;
     private OptionButton _plot = null!;
     private CheckBox _unlimited = null!;
     private CheckBox _freeBuild = null!;
@@ -62,6 +64,12 @@ public partial class NewGameDialog : Control
         grid.AddChild(new Label { Text = "Store name" });
         _name = new LineEdit { MaxLength = 40, CustomMinimumSize = new Vector2(380, 0), Text = "My Supermarket" };
         grid.AddChild(_name);
+        grid.AddChild(new Label { Text = "Start with" });
+        _start = new OptionButton { FocusMode = FocusModeEnum.None };
+        _start.AddItem("A ready-built convenience store, stocked and staffed");
+        _start.AddItem("An empty plot to build on");
+        _start.ItemSelected += _ => Refresh();
+        grid.AddChild(_start);
         grid.AddChild(new Label { Text = "Starting money" });
         _money = new OptionButton { FocusMode = FocusModeEnum.None };
         foreach (long m in Money) _money.AddItem(Finance.Format(m));
@@ -89,8 +97,9 @@ public partial class NewGameDialog : Control
 
         var buttons = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.End };
         buttons.AddThemeConstantOverride("separation", 10);
-        buttons.AddChild(UIRoot.MakeButton("Back to my store", "Keep playing the current store (Esc)", () => Visible = false));
-        buttons.AddChild(UIRoot.MakeButton("Start new store", "Begin with an empty plot and these settings", Start));
+        _back = UIRoot.MakeButton("Back to my store", "Keep playing the current store (Esc)", () => Visible = false);
+        buttons.AddChild(_back);
+        buttons.AddChild(GameTheme.Primary(UIRoot.MakeButton("Start new store", "Begin with these settings", Start)));
         column.AddChild(buttons);
         Refresh();
     }
@@ -106,6 +115,7 @@ public partial class NewGameDialog : Control
     public void Open()
     {
         _name.Text = "My Supermarket";
+        _back.Text = GameRoot.Instance.IsBackdrop ? "Back" : "Back to my store";
         Refresh();
         Visible = true;
     }
@@ -125,6 +135,16 @@ public partial class NewGameDialog : Control
         }
     }
 
+    /// <summary>True when the store comes ready built.</summary>
+    public bool ReadyBuilt => _start.Selected == 0;
+
+    /// <summary>Picks how the store starts, from code (for automated tests).</summary>
+    public void ChooseStart(bool readyBuilt)
+    {
+        _start.Select(readyBuilt ? 0 : 1);
+        Refresh();
+    }
+
     /// <summary>Sets the choices from code (for automated tests).</summary>
     public void Choose(int money, int plot, bool unlimited, bool freeBuild, bool instant)
     {
@@ -138,10 +158,15 @@ public partial class NewGameDialog : Control
 
     private void Refresh()
     {
+        // The ready-built store needs a plot it fits on.
+        for (int i = 0; i < Plots.Length; i++)
+            _plot.SetItemDisabled(i, ReadyBuilt && (Plots[i].Width < StarterStore.MinWidth || Plots[i].Depth < StarterStore.MinDepth));
+        if (_plot.IsItemDisabled(_plot.Selected)) _plot.Select(1);
         GameSettings s = Chosen;
         long land = (long)s.PlotWidthTiles * s.PlotDepthTiles;
-        _summary.Text = $"{land:N0} m² of land. " +
+        _summary.Text = $"{land:N0} m² of land. " + (ReadyBuilt ? "The shop, its opening stock and its team are included. " : "") +
                         (s.UnlimitedMoney ? "Money is no object." : s.FreeConstruction ? "Building is free; stock, wages and bills are not."
+                            : ReadyBuilt ? $"You have {Finance.Format(s.StartingMoneyPence)} to run it and make it your own."
                             : $"You have {Finance.Format(s.StartingMoneyPence)} to build, stock and staff the store. The plot can be expanded later at {Finance.Format(BuildingValue.LandPencePerTile)} a square metre.");
     }
 
@@ -150,7 +175,7 @@ public partial class NewGameDialog : Control
         GameSettings settings = Chosen;
         string name = _name.Text.Trim();
         Visible = false;
-        GameRoot.Instance.NewGame(settings, name);
+        GameRoot.Instance.NewGame(settings, name, ReadyBuilt);
     }
 
     public override void _UnhandledKeyInput(InputEvent @event)

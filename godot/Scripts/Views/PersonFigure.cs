@@ -15,12 +15,12 @@ public static class PersonFigure
 
     public static readonly Color[] Skin =
     {
-        new("#f1c9a5"), new("#e0ac84"), new("#c68a5e"), new("#9a623c"), new("#6e4326"), new("#f5d7bd"),
+        new("#e3b48c"), new("#e0ac84"), new("#c68a5e"), new("#9a623c"), new("#6e4326"), new("#ebc3a0"),
     };
 
     public static readonly Color[] Hair =
     {
-        new("#1c1612"), new("#3a2a1c"), new("#5b3d22"), new("#8a6236"), new("#c9a25c"), new("#9c9c9c"), new("#7a2f1a"), new("#111111"),
+        new("#1c1612"), new("#3a2a1c"), new("#5b3d22"), new("#8a6236"), new("#b08a4c"), new("#8f8d8a"), new("#6b3520"), new("#111111"),
     };
 
     public static readonly Color[] Trousers =
@@ -56,23 +56,65 @@ public static class PersonFigure
     public static float Pack(Color c) =>
         Mathf.Round(Mathf.Clamp(c.R, 0, 1) * 127f) * 16384f + Mathf.Round(Mathf.Clamp(c.G, 0, 1) * 127f) * 128f + Mathf.Round(Mathf.Clamp(c.B, 0, 1) * 127f);
 
-    /// <summary>The instance colour: the top in linear colour, and a tabard colour or none in alpha.</summary>
-    public static Color Top(Color top, Color? tabard = null)
+    /// <summary>What somebody's arms are doing.</summary>
+    public enum Pose
+    {
+        Walking,
+        CarryingBox,
+        PushingTrolley,
+        HoldingBasket,
+    }
+
+    /// <summary>Optional things a figure can wear. The bits match the part groups in the model.</summary>
+    [Flags]
+    public enum Extras
+    {
+        None = 0,
+        Skirt = 1,
+        Jacket = 2,
+        Cap = 4,
+        Glasses = 8,
+        Beard = 16,
+    }
+
+    /// <summary>The instance colour: the top in linear colour, and a tabard colour, short sleeves or long ones in alpha.</summary>
+    public static Color Top(Color top, Color? tabard = null, bool longSleeves = false)
     {
         Color linear = top.SrgbToLinear();
-        linear.A = tabard is { } t ? Mathf.Max(2f, Pack(t)) : 1f;
+        linear.A = tabard is { } t ? Mathf.Max(2f, Pack(t)) : longSleeves ? 0f : 1f;
         return linear;
     }
 
-    /// <summary>The instance custom data: trousers, skin, hair and the walk cycle.</summary>
-    public static Color Custom(Color trousers, Color skin, Color hair, Gait.Step step, bool carrying = false) =>
-        new(Pack(trousers), Pack(skin), Pack(hair), step.Phase + 10f * Mathf.Floor(step.Stride * 100f) + (carrying ? 2000f : 0f));
+    /// <summary>The instance custom data: trousers, skin, hair, and the walk cycle with the person's look packed in.</summary>
+    public static Color Custom(Color trousers, Color skin, Color hair, Gait.Step step, Pose pose, int hairStyle, Extras extras)
+    {
+        int phase = Mathf.Clamp((int)(step.Phase / Mathf.Tau * 128f), 0, 127), stride = Mathf.Clamp(Mathf.RoundToInt(step.Stride * 15f), 0, 15);
+        return new Color(Pack(trousers), Pack(skin), Pack(hair), phase + (stride << 7) + ((int)pose << 11) + (hairStyle << 13) + ((int)extras << 16));
+    }
+
+    /// <summary>A lasting choice of hair style (1 to 5: short, long, bun, curly, thin) and extras for one person.</summary>
+    public static (int Hair, Extras Extras) Look(uint id, bool uniform = false)
+    {
+        // A different mix of bits from the ones the colours use, so hair and clothes vary independently.
+        uint h = (id * 3266489917u ^ id >> 3) * 668265263u;
+        h ^= h >> 15;
+        int hair = (h & 15) switch { < 5 => 1, < 9 => 2, < 11 => 3, < 14 => 4, _ => 5 };
+        bool shortHair = hair is 1 or 5;
+        Extras extras = Extras.None;
+        if ((h >> 4 & 7) == 0) extras |= Extras.Glasses;
+        if (shortHair && (h >> 7 & 3) == 0) extras |= Extras.Beard;
+        if (uniform) return (hair, extras);
+        if (!shortHair && (h >> 9 & 3) == 0) extras |= Extras.Skirt;
+        if ((h >> 11 & 3) == 0) extras |= Extras.Jacket;
+        if (shortHair && (h >> 13 & 7) == 0) extras |= Extras.Cap;
+        return (hair, extras);
+    }
 
     /// <summary>A person's own build: slightly taller, shorter, broader or slimmer than the next.</summary>
     public static Basis Build(float yaw, uint hash)
     {
         float height = 0.93f + (hash >> 12 & 0xff) / 255f * 0.14f;
-        float width = 0.92f + (hash >> 20 & 0xff) / 255f * 0.20f;
+        float width = 0.94f + (hash >> 20 & 0xff) / 255f * 0.16f;
         return new Basis(Vector3.Up, yaw).Scaled(new Vector3(width, height, width));
     }
 }

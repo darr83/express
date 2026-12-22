@@ -4,6 +4,10 @@
 shader_type spatial;
 render_mode cull_back;
 
+// For a single piece of wall (above a door, below a window) that carries no per-instance data.
+uniform int fixed_pattern = -1;
+uniform vec3 fixed_colour : source_color = vec3(1.0);
+
 varying vec3 world_pos;
 varying vec3 world_normal;
 varying float pattern_id;
@@ -40,8 +44,8 @@ float courses(vec2 uv, vec2 size, float mortar, out vec2 cell) {
 }
 
 void fragment() {
-	vec3 surface = COLOR.rgb;
-	int pattern = int(pattern_id + 0.5);
+	vec3 surface = fixed_pattern >= 0 ? fixed_colour : COLOR.rgb;
+	int pattern = fixed_pattern >= 0 ? fixed_pattern : int(pattern_id + 0.5);
 	vec3 n = abs(world_normal);
 	bool top = n.y > 0.7;
 	// Distance along the wall and height up it.

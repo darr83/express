@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Godot;
+using SupermarketTycoon.Bridge;
 using SupermarketTycoon.Core;
 using SupermarketTycoon.Core.Definitions;
 using SupermarketTycoon.Core.Economy;
@@ -87,7 +88,7 @@ public partial class ProductsWindow : PanelContainer
             FocusMode = FocusModeEnum.None,
         };
         string[] titles = { "Product", "Brand", "Cost", "Price", "Margin", "On shelf", "Warehouse", "Case of" };
-        int[] widths = { 0, 170, 70, 70, 70, 90, 90, 70 };
+        int[] widths = { 0, 160, 70, 70, 74, 90, 108, 86 };
         for (int i = 0; i < titles.Length; i++)
         {
             _tree.SetColumnTitle(i, titles[i]);
@@ -217,6 +218,12 @@ public partial class ProductsWindow : PanelContainer
                 TreeItem row = _tree.CreateItem(heading);
                 row.SetMetadata(ColName, index);
                 row.SetText(ColName, p.DisplayName + (p.AgeRestricted ? "  (18+)" : ""));
+                if (GameRoot.Instance.Assets.Packaging.PictureOf(index) is { } picture)
+                {
+                    row.SetIcon(ColName, picture);
+                    row.SetIconMaxWidth(ColName, 30);
+                }
+
                 row.SetText(ColBrand, p.Brand);
                 row.SetText(ColCase, p.CaseSize.ToString());
                 for (int c = ColCost; c <= ColCase; c++) row.SetTextAlignment(c, HorizontalAlignment.Right);

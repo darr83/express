@@ -157,7 +157,7 @@ public partial class CustomerCard : PanelContainer
         _name = new Label { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         _name.AddThemeFontSizeOverride("font_size", 18);
         header.AddChild(_name);
-        header.AddChild(UIRoot.MakeButton("✕", "Close", Close));
+        header.AddChild(UIRoot.MakeButton("×", "Close", Close));
         _body = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart, CustomMinimumSize = new Vector2(330, 0) };
         column.AddChild(_body);
     }

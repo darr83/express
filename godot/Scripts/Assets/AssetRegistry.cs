@@ -24,7 +24,6 @@ public sealed class AssetRegistry
     private readonly List<Color> _floorColors = new();
     private readonly List<Color> _wallColors = new();
     private readonly List<Color> _productColors = new();
-    private readonly List<int> _productShapes = new();
 
     private AssetRegistry()
     {
@@ -55,29 +54,11 @@ public sealed class AssetRegistry
         return id.StartsWith("brick") ? 1 : id.StartsWith("cladding") ? 2 : id.StartsWith("block") ? 3 : 0;
     }
 
-    /// <summary>Pack colour of a product, used for the simple pack shapes on the shelves.</summary>
+    /// <summary>A product's own colour, used for packs that have no printed design.</summary>
     public Color ProductColor(int index) => _productColors[index];
 
-    /// <summary>The pack shapes products are drawn with. The names match the models in Assets/Models/Products.</summary>
-    public static readonly string[] PackShapes = { "box", "bottle", "can", "jar", "tub", "bag", "tray", "round" };
-
-    /// <summary>Index into <see cref="PackShapes"/> for a product, worked out from its package type.</summary>
-    public int ProductShape(int index) => _productShapes[index];
-
-    private static int ShapeOf(string package)
-    {
-        string p = package;
-        bool Has(string word) => p.Contains(word, StringComparison.Ordinal);
-        if (Has("multi") || Has("pack_") || p is "pet_pouch_12" or "yoghurt_4" or "bin_bags") return 0;
-        if (Has("bottle") || Has("milk") || p is "wine" or "spirits" or "squeezy" or "oil" or "wash_up" or "spray" or "toiletry") return 1;
-        if (Has("can_") || Has("tin") || p is "aerosol") return 2;
-        if (Has("jar") || p is "spice" or "formula") return 3;
-        if (p is "pot" or "tub" or "yoghurt" or "cream" or "ice_cream" or "noodle") return 4;
-        if (Has("bag") || p is "crisps" or "pouch" or "treats" or "litter" or "loaf" or "bakery_pack" or "herb") return 5;
-        if (Has("tray") || p is "meat_large" or "ready_meal" or "punnet" or "sushi" or "bacon" or "pie") return 6;
-        if (p is "loose" or "produce_large" or "egg_easter") return 7;
-        return 0;
-    }
+    /// <summary>The pack shapes, printed labels and pack colours of the products.</summary>
+    public PackagingLibrary Packaging { get; private set; } = null!;
 
     public static AssetRegistry Load()
     {
@@ -114,10 +95,8 @@ public sealed class AssetRegistry
         }
 
         foreach (Core.Products.ProductDef p in registry.Core.Products.Products)
-        {
             registry._productColors.Add(new Color(p.Color));
-            registry._productShapes.Add(ShapeOf(p.Package));
-        }
+        registry.Packaging = PackagingLibrary.Load(registry.Core.Products.Products);
         if (registry.Core.Products.Count == 0) GD.PushWarning($"No products found in {ProductsDir}.");
 
         registry.WallMesh = ExtractMesh(WallScene);

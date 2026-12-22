@@ -1,6 +1,6 @@
 # Supermarket Tycoon: Development Status
 
-Last updated: 21 December 2026 · Current milestone: **8 (Expansion and polish) complete. All eight milestones are built.**
+Last updated: 22 December 2026 · Version **1.0**: all eight milestones, plus a full review and polish pass for release.
 
 ## Completed systems
 
@@ -48,7 +48,7 @@ Last updated: 21 December 2026 · Current milestone: **8 (Expansion and polish) 
 
 **Milestone 3: Products**
 
-* Product catalogue: 734 products in the 20 departments of the specification, each with brand, tier, pack type, size, real pack dimensions, case size, wholesale cost, recommended price, shelf life, demand, quality, storage temperature and a barcode. All brands are fictional; the store's own brands are Simply Basics, Maple Lane and Maple Lane Reserve. The data is one JSON file per department, written by `tools/generate_products.py`.
+* Product catalogue: 734 products in the 20 departments of the specification, each with brand, tier, pack type, size, real pack dimensions, case size, wholesale cost, recommended price, shelf life, demand, quality, storage temperature and a barcode. All brands are fictional; the store's own brands are Maple Lane Basics, Maple Lane and Maple Lane Reserve. The data is one JSON file per department, written by `tools/generate_products.py`.
 * Shelves hold real quantities. Each shelf of each unit has a measured width, depth and height, and how many packs fit is worked out from the pack's size: facings across, rows deep, stacked where the pack allows.
 * Shelf planner: select one shelf unit, chiller, freezer or display and a panel lists every shelf with its products, facings and stock. Add a product, widen or narrow it, take it off, or let "Fill empty shelves" plan the unit from a department or subgroup.
 * Temperature rules: chilled food only in chillers, frozen only in freezers, ambient products on shelves or (for drinks and the like) in chillers. The produce and bakery displays only take their own departments. Products too tall or too deep for a shelf are refused with the reason.
@@ -164,9 +164,28 @@ A new look for the whole game, with no change to how it plays.
 * A gallery mode for judging the look: `godot --path godot -- --smoke-test --keep-save` leaves a busy store in a spare save slot, then `godot --path godot -- --gallery=folder` photographs it from ten set views.
 * `--plain-render` turns the screen-space effects off for automated runs without a graphics card.
 
+### Release polish (version 1.0)
+
+A review of the whole game, then everything it showed was missing or rough.
+
+* **Made-up brands and printed packaging.** All 734 products have their own printed label: brand name, product name, colours, a picture and small print. There are 37 pack shapes (bottles, cans, tins, jars, cartons, tubs, pouches, trays, loaves, egg boxes, multipacks, loose produce and more). The same artwork is shown on the shelves, in the shelf planner and in the products screen. Brand names that sounded too close to real ones were changed.
+* **People** have faces, bending knees and elbows, eight hair styles, skirts, jackets, caps, glasses and beards. Shoppers carry a basket or push a trolley that fills up with what they buy, and arrive from several points along the edge of the plot rather than in single file.
+* **The town.** Streets with traffic that keeps left, houses, gardens, hedges, trees and street lamps surround the plot. Cars park in car park zones, about one for every two shoppers, and leave bays clear where people walk. Lorries drive in and out.
+* **Day and night.** The sun follows the clock; after dark the shop lights, street lamps and windows light the scene. It can be turned off in Settings.
+* **Automatic doors** slide open for people.
+* **Title screen** over a live store, with Continue, New store, Load, How to play and Settings.
+* **A ready-built store.** A new game can start with a stocked and staffed convenience store, or an empty plot.
+* **Getting started** list on an empty plot, which ticks off each step as you do it and says what to click next.
+* **Pause menu** (Esc), and **Settings** for full screen, vertical sync, interface size, graphics quality, day and night, music, effects and shop sounds, and autosave. They are remembered between sessions.
+* **Autosave** every few minutes and when the window is closed, in a slot of its own.
+* **Music** and shop ambience, made by the game itself.
+* **Interface:** one theme and typeface (Inter), icon, splash screen, and toolbars and panels that fit any window size and interface size. The grid shows only while you build (G changes that).
+* **Balance:** store capacity, storage and running costs were adjusted so that a well-run small store makes a sensible profit.
+* **Tests:** 115 unit tests; the play-through has a new part for all of the above, which can be run alone with `--part=release`.
+
 ## In progress
 
-Nothing. All eight milestones of the specification are built. What remains is listed under Known limitations.
+Nothing. What remains is listed under Known limitations.
 
 ## Outstanding bugs
 
@@ -174,33 +193,33 @@ None known.
 
 ## Known limitations
 
-* Automated testing runs on Linux with a software renderer. Each milestone is play-tested on Windows by Darren; Milestones 3 to 8 have not had that play-test yet. The Windows export has been built and its Linux twin run end to end, but the .exe itself has not been started on a Windows PC.
-* All models are still generated by the Blender script: correct size, chamfered edges, flat-colour materials, no painted textures or logos. The look is clean and stylised rather than hand-sculpted; a hand-modelled asset replaces a generated one file by file.
+* Automated testing runs on Linux with a software renderer. The Windows build is made there too: the .exe has not been started on a Windows PC, and the frame rate has not been measured on a real graphics card.
+* The brand names are invented and were checked with quick web searches only. That is not a trademark clearance, which is needed before selling the game.
+* All models, labels, sounds and music are generated by scripts. The look is clean and stylised rather than hand-sculpted; a hand-modelled asset replaces a generated one file by file.
 * Floor and wall patterns are worked out by shaders, so they are regular: no dirt, wear or decals.
 * Single-storey only.
 * Multi-select and copy and paste cover equipment only. To copy floors, walls, doors and windows as well, save a blueprint.
 * The blueprint preview shows the outline, walls and equipment but only checks the plot edge and existing equipment; any other clash is reported when you click.
-* A new store has no staff. Until you hire a cashier only self-service checkouts work, and until you hire a shelf stacker nothing moves from the warehouse to the shelves.
+* A store started on an empty plot has no staff. Until you hire a cashier only self-service checkouts work, and until you hire a shelf stacker nothing moves from the warehouse to the shelves.
 * Home delivery has no van on screen: the driver walks to the edge of the plot and is away for a fixed 40 minutes. Online orders in progress are not saved.
 * Staff cannot be clicked on the shop floor yet; everything about them is on the staff screen.
 * Customers slow for one another but can still overlap briefly when passing, and several can stand at the same shelf (they are drawn slightly apart).
 * Staff-only zones stop customers shopping there, but a customer's route may still cut through one if it is the shortest way.
 * Customers who are in the store when you save are not in the save; their baskets go back into stock. Loading starts with an empty shop floor.
-* People share one figure with a simple walk; they do not reach for shelves, sit down or push trolleys, and the basket is a plain box. Formal complaints are not modelled beyond what customers say and the reputation score.
+* People do not reach for shelves or sit down. Formal complaints are not modelled beyond what customers say and the reputation score.
 * Opening hours are in whole hours, one set for Monday to Saturday and one for Sunday.
-* The lorry appears and leaves without driving in, and goods wait at the delivery point without spoiling.
+* Goods wait at the delivery point without spoiling.
 * Suppliers and events are defined in code (`Economy/Market.cs`), not yet in data files.
 * Competitors are a price level and a quality rating; they have no stores on a map.
 * Repainting a wall face or changing a floor finish charges only the difference in price. Zones and blueprints of things you cannot afford are refused whole.
 * Offers are set product by product on the Manage screen; there is no multi-select or scheduled end date. Campaigns, research projects and the calendar are defined in code, not yet in data files.
 * Shoplifters are ordinary customers who leave without paying; there is no chase or CCTV equipment. The guard works anywhere in the store.
 * Fish and deli counters work like the meat counter. Prep tables and mixers are still decorative, and baking needs only a baker and an oven.
-* Product packs have the right shape and a generic label in the product's colour, but no printed artwork. Eye-level and end-of-aisle sales effects, promotions and the pricing analysis screen come with customers and the economy.
+* Cars are scenery: they follow how busy the store is, and customers do not get in and out of them.
 * Moving a shelf unit keeps its stock on it. Deleting one returns the stock to the warehouse even if storage is full.
 * Only the staff-only kinds of zone change behaviour; the others are labels.
 * The wall above a door or below a window takes the finish of the side facing the camera.
 * The clipboard is kept only while the game is running.
-* The game opens on a default 48 × 32 m store with £250,000; use New to choose other settings.
 * Expanding the plot cannot be undone and clears the undo history.
 * Staff rooms, lockers, offices and customer facilities can be placed but do nothing yet.
 * A partition between two indoor rooms is centred on its grid line, so it takes 6 cm from each room.
@@ -208,11 +227,10 @@ None known.
 * The belted checkout has no rear access zone, so a cashier position can be walled in. Such a till simply never opens.
 * Rotation is in 90° steps for everything. Finer rotation for decorations comes with the decorations category.
 * Floor and wall meshes are rebuilt whole when changed. This is instant at current plot sizes and will be chunked for hypermarket-scale plots.
-* Sound is synthesised placeholder effects; there is no music.
 
 ## Next development steps
 
-The eight milestones in the specification are complete. Suggested next steps, in the order they would improve the game most: a Windows play-test of Milestones 3 to 8 and fixes from it; hand-modelled hero assets and printed pack artwork; a delivery van and car park traffic; music; multi-storey buildings.
+A play-test on Windows and fixes from it; measuring the frame rate on ordinary graphics cards; a trademark check of the brand names; then, for later versions, hand-modelled hero assets, a home delivery van and multi-storey buildings.
 
 ## How to run
 
@@ -226,6 +244,8 @@ The eight milestones in the specification are complete. Suggested next steps, in
 dotnet test src/SupermarketTycoon.Core.Tests
 godot --path godot -- --smoke-test --screenshots=screenshots
 ```
+
+Add `--part=release` or `--part=main` to run half of the play-through. Without a graphics card also add `--plain-render`; it then takes about ten minutes. For pictures of the look: `godot --path godot -- --gallery=folder --gallery-starter [--gallery-menus] [--only=night_store,day_aisle]`.
 
 ## How to make a Windows build
 

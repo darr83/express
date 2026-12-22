@@ -34,6 +34,9 @@ public sealed class SelectTool : BuildTool
     private int _hoverObject;        // 0 = none
 
     private DragState _drag;
+
+    /// <summary>True while a selection is being dragged to a new place.</summary>
+    public bool IsMoving => _drag == DragState.Moving;
     private Vector2 _pressScreen;
     private Vector3 _pressGround;
     private Vector3 _pointerGround;
@@ -54,6 +57,9 @@ public sealed class SelectTool : BuildTool
 
     /// <summary>Ids of the selected equipment, in the order it was selected.</summary>
     public IReadOnlyList<int> Selection => _selection;
+
+    /// <summary>Selects one object, as if it had been clicked.</summary>
+    public void SelectObject(int id) => SetSelection(new[] { id }, 0);
 
     public override void Deactivate()
     {

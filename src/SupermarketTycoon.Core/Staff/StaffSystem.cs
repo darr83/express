@@ -219,14 +219,14 @@ internal sealed class StackerJob
 /// </summary>
 public sealed class StaffSystem
 {
-    public const int CarryUnits = 120;
+    public const int CarryUnits = 240;
     public const double StackUnitsPerMinute = 30;
     /// <summary>Units a roll cage holds on one trip from the delivery point.</summary>
     public const int HaulUnits = 360;
     public const double PutAwayUnitsPerMinute = 90;
     public const double BreakAfterHours = 4;
     public const double BreakMinutes = 30;
-    public const double WalkSpeed = 1.5;
+    public const double WalkSpeed = 2.2;
     public const int TrainingCostPence = 150_00;
 
     /// <summary>Units a baker turns out in one batch, how long a batch takes, and what the ingredients cost against buying the same thing in.</summary>
@@ -382,6 +382,13 @@ public sealed class StaffSystem
         foreach (PlacedObject o in _building.Objects.Values)
             if (_building.DefOf(o).StaffRest) return true;
         return false;
+    }
+
+    /// <summary>Replaces today's applicants with new ones, for setting up a ready-built store.</summary>
+    internal void InviteMoreApplicants()
+    {
+        _applicantsDay = -1;
+        RefreshApplicants();
     }
 
     private void RefreshApplicants()

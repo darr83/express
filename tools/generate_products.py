@@ -41,7 +41,7 @@ PACKAGES = {
     "yoghurt_4": (130, 75, 130, 3, 6), "cream": (70, 90, 70, 2, 12), "eggs_6": (150, 70, 105, 4, 15), "eggs_12": (295, 70, 105, 4, 8),
     "meat_tray": (200, 50, 140, 4, 6), "meat_large": (260, 80, 200, 2, 4), "bacon": (220, 20, 150, 8, 10),
     "fish_tray": (200, 40, 130, 4, 6),
-    "loose": (80, 80, 80, 3, 40), "produce_bag": (200, 130, 240, 2, 10), "produce_large": (160, 160, 160, 2, 8),
+    "loose": (80, 80, 80, 3, 40), "cucumber": (60, 55, 320, 4, 20), "produce_bag": (200, 130, 240, 2, 10), "produce_large": (160, 160, 160, 2, 8),
     "punnet": (115, 60, 190, 3, 12), "salad_bag": (200, 60, 260, 3, 8), "herb": (60, 200, 60, 1, 10),
     "frozen_bag": (240, 60, 320, 4, 10), "frozen_box": (250, 40, 250, 5, 10), "pizza": (300, 35, 300, 6, 8),
     "ice_cream": (180, 120, 115, 2, 6), "ready_meal": (200, 45, 150, 4, 6), "pie": (150, 50, 150, 3, 6),
@@ -58,6 +58,14 @@ PACKAGES = {
     "garden": (250, 350, 120, 1, 4),
     "clothing": (240, 35, 300, 6, 6), "socks": (120, 220, 40, 1, 10), "textile": (300, 120, 350, 2, 4),
     "kitchenware": (220, 120, 220, 2, 4), "electrical": (120, 180, 50, 1, 8), "electronics": (180, 220, 90, 1, 4),
+}
+
+# What a brand is called on its packs and in the game, where that differs from the name its product ids were
+# made from. Ids never change, so stores saved before a brand was renamed still load.
+RENAMED = {
+    "Simply Basics": "Maple Lane Basics", "Dale Farm Creamery": "Cloverdown Dairy", "Meadowbrook": "Moorcombe",
+    "Butterworth's": "Crumbleby's", "Brightside": "Zestling", "Clearwell": "Clearmere", "Dentafresh": "Pearlgrin",
+    "Golden Field": "Spudsworth", "Captain Hale's": "Harbour Hale", "Sugarloaf": "Sherbet & Sons",
 }
 
 OWN = {
@@ -279,7 +287,7 @@ Peppers|Mixed Peppers|produce_bag:3 pack:165|demand=0.8 life=8
 Lettuce|Iceberg Lettuce|produce_large:1 each:85|demand=0.8 life=6 storage=Chilled
 Broccoli|Broccoli|produce_large:350 g:80|demand=0.9 life=6
 Cauliflower|Cauliflower|produce_large:1 each:115|demand=0.5 life=7
-Cucumber|Cucumber|loose:1 each:75|demand=1.0 life=7
+Cucumber|Cucumber|cucumber:1 each:75|demand=1.0 life=7
 Mushrooms|Closed Cup Mushrooms|punnet:300 g:105|demand=0.8 life=5 storage=Chilled
 Salad Bags|Mixed Leaf Salad|salad_bag:120 g:115|demand=0.7 life=4 storage=Chilled
 Fresh Herbs|Fresh Coriander|herb:30 g:70|demand=0.3 life=5 storage=Chilled
@@ -473,7 +481,7 @@ def main():
                         raise SystemExit(f"duplicate product id {pid}")
                     seen.add(pid)
                     product = {
-                        "id": pid, "line": line_id, "name": f"{brand} {item}", "brand": brand, "tier": tier,
+                        "id": pid, "line": line_id, "name": f"{RENAMED.get(brand, brand)} {item}", "brand": RENAMED.get(brand, brand), "tier": tier,
                         "subgroup": subgroup, "package": package, "size": size, "dims": [w, h, d], "stack": stack,
                         "case": case, "cost": cost, "rrp": rrp, "life": int(options.get("life", life)),
                         "demand": round(float(options.get("demand", 0.5)) * demand_factor * (0.8 if v else 1.0), 3),

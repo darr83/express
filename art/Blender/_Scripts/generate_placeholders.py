@@ -404,13 +404,16 @@ def door_auto_entrance():
     b.box(0.94, 1.0, -t, t, 0, DOOR_H + 0.2, "M_MetalDark")
     b.box(-1.0, 1.0, -t - 0.04, t + 0.04, DOOR_H, DOOR_H + 0.2, "M_MetalDark")   # operator housing
     b.box(-0.08, 0.08, -t - 0.06, -t - 0.04, DOOR_H + 0.06, DOOR_H + 0.14, "M_Screen")  # sensor
-    for x0, x1 in ((-0.94, -0.01), (0.01, 0.94)):
-        b.box(x0, x1, -0.015, 0.015, 0.06, DOOR_H - 0.04, "M_Glass")
-        b.box(x0, x1, -0.025, 0.025, 0.0, 0.06, "M_MetalDark")
-        b.box(x0, x1, -0.025, 0.025, DOOR_H - 0.04, DOOR_H, "M_MetalDark")
-        b.box(x0, x0 + 0.04, -0.025, 0.025, 0.06, DOOR_H - 0.04, "M_MetalDark")
-        b.box(x1 - 0.04, x1, -0.025, 0.025, 0.06, DOOR_H - 0.04, "M_MetalDark")
     b.build(r)
+    # The two leaves are their own nodes: the game slides them apart when somebody comes near.
+    for name, x0, x1, y in (("LeafLeft", -0.94, -0.01, -0.03), ("LeafRight", 0.01, 0.94, -0.03)):
+        leaf = MeshBuilder(name)
+        leaf.box(x0, x1, y - 0.015, y + 0.015, 0.06, DOOR_H - 0.04, "M_Glass")
+        leaf.box(x0, x1, y - 0.025, y + 0.025, 0.0, 0.06, "M_MetalDark")
+        leaf.box(x0, x1, y - 0.025, y + 0.025, DOOR_H - 0.04, DOOR_H, "M_MetalDark")
+        leaf.box(x0, x0 + 0.04, y - 0.025, y + 0.025, 0.06, DOOR_H - 0.04, "M_MetalDark")
+        leaf.box(x1 - 0.04, x1, y - 0.025, y + 0.025, 0.06, DOOR_H - 0.04, "M_MetalDark")
+        leaf.build(r)
     MeshBuilder("Lintel", bevel=False).box(-1.0, 1.0, -WALL_T / 2, WALL_T / 2, DOOR_H + 0.2, WALL_H, "M_WallPaint").build(r)
     empty("ATTACH_Front", (0, -0.5, 0), r)
     finish_wall("Buildings", "door_auto_entrance")
@@ -1036,11 +1039,19 @@ def basket_stack_500():
 
 def trolley(b, x, y0):
     """One simplified shopping trolley at x, nose at y0, pointing towards -Y."""
-    b.box(x - 0.24, x + 0.24, y0, y0 + 0.75, 0.50, 0.53, "M_Steel")
-    b.box(x - 0.24, x - 0.22, y0, y0 + 0.75, 0.53, 0.95, "M_Steel")
-    b.box(x + 0.22, x + 0.24, y0, y0 + 0.75, 0.53, 0.95, "M_Steel")
-    b.box(x - 0.24, x + 0.24, y0, y0 + 0.02, 0.53, 0.85, "M_Steel")
-    b.box(x - 0.24, x + 0.24, y0 + 0.73, y0 + 0.75, 0.53, 0.95, "M_Steel")
+    wire = 0.006
+    for i in range(7):
+        bx, by = x - 0.23 + 0.46 * i / 6, y0 + 0.75 * i / 6
+        for yy, top in ((y0, 0.85), (y0 + 0.75, 0.95)):
+            b.box(bx - wire, bx + wire, yy - wire, yy + wire, 0.52, top, "M_Steel", bevel=0)
+        for xx in (x - 0.23, x + 0.23):
+            b.box(xx - wire, xx + wire, by - wire, by + wire, 0.52, 0.85 + 0.1 * i / 6, "M_Steel", bevel=0)
+        b.box(bx - wire, bx + wire, y0, y0 + 0.75, 0.51, 0.52, "M_Steel", bevel=0)
+    for z in (0.52, 0.66, 0.80):
+        for xx in (x - 0.23, x + 0.23):
+            b.box(xx - wire, xx + wire, y0, y0 + 0.75, z, z + 0.012, "M_Steel", bevel=0)
+        for yy in (y0, y0 + 0.75):
+            b.box(x - 0.23, x + 0.23, yy - wire, yy + wire, z, z + 0.012, "M_Steel", bevel=0)
     b.box(x - 0.26, x + 0.26, y0 + 0.78, y0 + 0.82, 0.98, 1.02, "M_AccentBlue")            # handle
     b.box(x - 0.22, x + 0.22, y0 + 0.10, y0 + 0.80, 0.14, 0.17, "M_Steel")
     for wx in (x - 0.22, x + 0.16):
@@ -1240,144 +1251,8 @@ def cycle_rack_2000():
 
 
 # --------------------------------------------------------------------------------------------
-# People
-# --------------------------------------------------------------------------------------------
 
-# The people shader (godot/Assets/Shaders/person.gdshader) colours and animates one shared figure. It reads
-# each face's UV as two numbers: U = limb / 8 (0 body, 1 left leg, 2 right leg, 3 left arm, 4 right arm) and
-# V = part / 8 (0 top, 1 trousers, 2 skin, 3 hair, 4 shoes, 5 sleeves). A hand-modelled figure that keeps
-# this UV convention, the 1.72 m height and the -Y facing drops in with no code changes.
-LIMB_BODY, LIMB_LEG_L, LIMB_LEG_R, LIMB_ARM_L, LIMB_ARM_R = 0, 1, 2, 3, 4
-PART_TOP, PART_TROUSERS, PART_SKIN, PART_HAIR, PART_SHOES, PART_SLEEVES = 0, 1, 2, 3, 4, 5
-HIP_HEIGHT = 0.86
-SHOULDER_HEIGHT = 1.40
-
-
-def person():
-    """The shared customer and staff figure, 1.72 m tall, facing -Y, standing with arms by the sides."""
-    reset_scene()
-    r = root("SM_Characters_Person", 0.5, 0.5, 1.72)
-    b = MeshBuilder("Person")
-
-    def tag(limb, part):
-        b.tag = ((limb + 0.5) / 8.0, (part + 0.5) / 8.0)
-
-    for side, leg, arm in ((-1, LIMB_LEG_L, LIMB_ARM_L), (1, LIMB_LEG_R, LIMB_ARM_R)):
-        x = side * 0.088
-        tag(leg, PART_SHOES)
-        b.box(x - 0.052, x + 0.052, -0.165, 0.075, 0.0, 0.075, "M_Person", bevel=0.02)
-        tag(leg, PART_TROUSERS)
-        b.loft(x, 0.0, [(0.06, 0.052, 0.062), (0.46, 0.060, 0.068), (HIP_HEIGHT, 0.082, 0.092)], "M_Person")
-        ax = side * 0.228
-        tag(arm, PART_SLEEVES)
-        b.loft(ax, 0.0, [(1.04, 0.040, 0.044), (1.24, 0.048, 0.054), (SHOULDER_HEIGHT, 0.055, 0.062),
-                         (SHOULDER_HEIGHT + 0.035, 0.035, 0.040)], "M_Person", 8)
-        tag(arm, PART_SKIN)
-        b.loft(ax, -0.005, [(0.80, 0.030, 0.038), (0.86, 0.036, 0.042), (1.05, 0.036, 0.040)], "M_Person", 8)
-    tag(LIMB_BODY, PART_TROUSERS)
-    b.loft(0.0, 0.0, [(0.78, 0.150, 0.095), (0.86, 0.168, 0.105), (0.97, 0.160, 0.100)], "M_Person", 12)
-    tag(LIMB_BODY, PART_TOP)
-    b.loft(0.0, 0.0, [(0.94, 0.166, 0.106), (1.10, 0.158, 0.100), (1.30, 0.185, 0.112), (1.41, 0.180, 0.100),
-                      (1.455, 0.075, 0.062)], "M_Person", 12)
-    tag(LIMB_BODY, PART_SKIN)
-    b.loft(0.0, 0.0, [(1.44, 0.048, 0.050), (1.53, 0.046, 0.050)], "M_Person", 8)
-    b.blob(0.0, -0.005, 1.605, 0.098, 0.108, 0.122, "M_Person")
-    tag(LIMB_BODY, PART_HAIR)
-    b.blob(0.0, 0.022, 1.635, 0.104, 0.108, 0.108, "M_Person")
-    b.tag = None
-    b.build(r)
-    finish("Characters", "person", 0.5, 0.5)
-
-
-# --------------------------------------------------------------------------------------------
-# Product packs
-# --------------------------------------------------------------------------------------------
-
-# Every pack shape fills a 1 m cube centred on the origin; the game scales it to the product's real size.
-# The product shader (godot/Assets/Shaders/product.gdshader) colours the parts from the product's own colour.
-# It reads V of each face's UV as part / 8.
-PACK_BODY, PACK_LABEL, PACK_CAP, PACK_METAL, PACK_TRAY, PACK_PRINTED = 0, 1, 2, 3, 4, 5
-
-
-def pack(name, shape):
-    reset_scene()
-    r = root("SM_Products_" + name.title().replace("_", ""), 1.0, 1.0, 1.0)
-    b = MeshBuilder("Pack")
-
-    def part(index):
-        b.tag = (0.5 / 8.0, (index + 0.5) / 8.0)
-
-    shape(b, part)
-    b.tag = None
-    b.build(r)
-    finish_wall("Products", name)      # no footprint to validate: packs are scaled by the game
-
-
-def _profile(b, part, spans, segments):
-    """A round pack from (part, [(z, radius), ...]) spans, kept to very few triangles: thousands are on screen."""
-    for index, rings in spans:
-        part(index)
-        b.loft(0, 0, [(z, radius, radius) for z, radius in rings], "M_Person", segments)
-
-
-def pack_box(b, part):
-    part(PACK_PRINTED)
-    b.box(-0.5, 0.5, -0.5, 0.5, -0.5, 0.5, "M_Person", bevel=0)
-
-
-def pack_bottle(b, part):
-    _profile(b, part, [(PACK_BODY, [(-0.5, 0.47), (-0.22, 0.49)]),
-                       (PACK_LABEL, [(-0.22, 0.5), (0.08, 0.5)]),
-                       (PACK_BODY, [(0.08, 0.49), (0.26, 0.30), (0.40, 0.15)]),
-                       (PACK_CAP, [(0.40, 0.19), (0.50, 0.19)])], 6)
-
-
-def pack_can(b, part):
-    _profile(b, part, [(PACK_LABEL, [(-0.5, 0.5), (0.46, 0.5)]), (PACK_METAL, [(0.46, 0.5), (0.5, 0.44)])], 8)
-
-
-def pack_jar(b, part):
-    _profile(b, part, [(PACK_BODY, [(-0.5, 0.48), (-0.28, 0.49)]),
-                       (PACK_LABEL, [(-0.28, 0.5), (0.12, 0.5)]),
-                       (PACK_BODY, [(0.12, 0.49), (0.30, 0.42)]),
-                       (PACK_CAP, [(0.28, 0.46), (0.5, 0.46)])], 8)
-
-
-def pack_tub(b, part):
-    _profile(b, part, [(PACK_LABEL, [(-0.5, 0.38), (0.36, 0.48)]), (PACK_CAP, [(0.36, 0.5), (0.5, 0.5)])], 8)
-
-
-def pack_bag(b, part):
-    part(PACK_PRINTED)
-    b.blob(0, 0, -0.04, 0.5, 0.5, 0.46, "M_Person", subdivisions=1)
-    part(PACK_BODY)
-    b.box(-0.40, 0.40, -0.08, 0.08, 0.30, 0.5, "M_Person", bevel=0)       # crimped top
-
-
-def pack_tray(b, part):
-    part(PACK_TRAY)
-    b.loft(0, 0, [(-0.5, 0.60, 0.60), (-0.05, 0.70, 0.70)], "M_Person", 4)
-    part(PACK_BODY)
-    b.box(-0.36, 0.36, -0.36, 0.36, -0.05, 0.34, "M_Person", bevel=0)
-    part(PACK_LABEL)
-    b.box(-0.20, 0.20, -0.20, 0.20, 0.34, 0.40, "M_Person", bevel=0)
-
-
-def pack_round(b, part):
-    part(PACK_BODY)
-    b.blob(0, 0, 0, 0.5, 0.5, 0.5, "M_Person", subdivisions=1)
-
-
-PACKS = {"product_box": pack_box, "product_bottle": pack_bottle, "product_can": pack_can, "product_jar": pack_jar,
-         "product_tub": pack_tub, "product_bag": pack_bag, "product_tray": pack_tray, "product_round": pack_round}
-
-
-def packs():
-    for name, shape in PACKS.items():
-        pack(name, shape)
-
-
-# --------------------------------------------------------------------------------------------
+# People, vehicles and the neighbourhood are in world_models.py; product packs are in product_packs.py.
 
 def main():
     # "blender -b --factory-startup -P this_file -- name [name...]" regenerates only the named assets.
@@ -1433,8 +1308,6 @@ def main():
     delivery_lorry()
     trolley_shelter_3000()
     cycle_rack_2000()
-    person()
-    packs()
     print("[done] all placeholder assets generated")
 
 
