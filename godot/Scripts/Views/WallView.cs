@@ -115,6 +115,18 @@ public partial class WallView : Node3D
         Rebuild(_building);
     }
 
+    /// <summary>How many automatic doors are standing open or moving (for automated tests).</summary>
+    public int OpenDoors
+    {
+        get
+        {
+            int n = 0;
+            foreach (SlidingDoor door in _slidingDoors)
+                if (door.Open > 0f) n++;
+            return n;
+        }
+    }
+
     /// <summary>Automatic doors open for anybody within a couple of metres and close behind them.</summary>
     private void SlideDoors(float delta)
     {

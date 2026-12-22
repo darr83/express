@@ -203,7 +203,9 @@ public sealed class CustomerSystem
     private readonly double[] _subgroupWeight;
     private double _subgroupWeightTotal;
     private int _seenVersion = -1;
+    private const float WaysInSpacing = 4f;
     private NavCell? _street;
+    private readonly List<NavCell> _waysIn = new();   // _street and other squares along the same edge
     private double _arrivalDebt;
     private double _appealTimer;
     private int _inStockProducts;
@@ -432,6 +434,7 @@ public sealed class CustomerSystem
                 if (_building.HasIndoorFloor(new TilePos(x, z))) _indoorTiles++;
 
         _street = FindStreet();
+        FindWaysIn();
         RefreshAppeal();
     }
 
@@ -471,6 +474,38 @@ public sealed class CustomerSystem
 
         return best;
     }
+
+    /// <summary>
+    /// Several squares along the edge of the plot that are nearly as handy as the nearest one, so that
+    /// customers come and go from different directions rather than in single file.
+    /// </summary>
+    private void FindWaysIn()
+    {
+        _waysIn.Clear();
+        if (_street is not { } street) return;
+        _waysIn.Add(street);
+        if (_nav.FieldTo(street) is not { } field) return;
+        bool alongX = street.Z == 0 || street.Z == _nav.Depth - 1;
+        int step = (int)MathF.Round(WaysInSpacing / NavCell.Size);
+        foreach (int side in new[] { -1, 1 })
+        {
+            int found = 0;
+            for (int i = 1; i <= 8 && found < 2; i++)
+            {
+                var c = alongX ? new NavCell(street.X + side * i * step, street.Z) : new NavCell(street.X, street.Z + side * i * step);
+                if (!_nav.InGrid(c)) break;
+                // Only where there is a straight walk along the edge (not round the back of a wall), and not across the parking bays.
+                if (!_nav.IsWalkable(c) || !field.Reaches(c) || field.Metres(c) > i * WaysInSpacing * 1.5f) continue;
+                (float x, float z) = c.Centre;
+                if (_building.GetZone(new TilePos((int)x, (int)z)) == ZoneType.CarPark) continue;
+                _waysIn.Add(c);
+                found++;
+            }
+        }
+    }
+
+    /// <summary>Where this customer comes from and goes back to.</summary>
+    private NavCell WayInOf(Customer c) => _waysIn[c.Id % _waysIn.Count];
 
     private void RefreshAppeal()
     {
@@ -517,10 +552,11 @@ public sealed class CustomerSystem
         Sync();
         if (_street is null) return null;
         profile ??= CustomerProfile.Pick(_rng);
-        (float sx, float sz) = _street.Value.Centre;
+        int id = _nextId++;
+        (float sx, float sz) = _waysIn[id % _waysIn.Count].Centre;
         var c = new Customer
         {
-            Id = _nextId++,
+            Id = id,
             Name = PersonNames.Random(_rng),
             Profile = profile,
             BudgetPence = _rng.Next(profile.MinBudgetPence, profile.MaxBudgetPence + 1),
@@ -1130,7 +1166,7 @@ public sealed class CustomerSystem
     private void Leave(Customer c)
     {
         c.State = CustomerState.Leaving;
-        if (_street is not null) Head(c, _street.Value);
+        if (_street is not null) Head(c, WayInOf(c));
     }
 
     private void Depart(Customer c)

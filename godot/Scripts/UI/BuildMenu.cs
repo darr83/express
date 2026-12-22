@@ -24,6 +24,8 @@ public partial class BuildMenu : Control
     private PanelContainer _itemsPanel = null!;
     private VBoxContainer _items = null!;
     private Label _itemsTitle = null!;
+    private PanelContainer _categories = null!;
+    private ScrollContainer _categoryScroll = null!, _itemScroll = null!;
     private string? _openCategory;
     private ThumbnailRenderer _thumbnails = null!;
     private UIRoot _ui = null!;
@@ -43,7 +45,7 @@ public partial class BuildMenu : Control
         MouseFilter = MouseFilterEnum.Ignore;
         SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
 
-        var categories = new PanelContainer { Name = "Categories" };
+        PanelContainer categories = _categories = new PanelContainer { Name = "Categories" };
         categories.SetAnchorsAndOffsetsPreset(LayoutPreset.TopLeft);
         categories.Position = new Vector2(8, 96);
         AddChild(categories);
@@ -51,7 +53,7 @@ public partial class BuildMenu : Control
         categories.AddChild(margin);
         var column = new VBoxContainer();
         column.AddThemeConstantOverride("separation", 4);
-        margin.AddChild(column);
+        margin.AddChild(_categoryScroll = Scroller(column));
 
         var heading = new Label { Text = "BUILD", HorizontalAlignment = HorizontalAlignment.Center, Modulate = new Color(1, 1, 1, 0.6f) };
         column.AddChild(heading);
@@ -82,10 +84,34 @@ public partial class BuildMenu : Control
         itemsColumn.AddChild(_itemsTitle);
         _items = new VBoxContainer();
         _items.AddThemeConstantOverride("separation", 3);
-        itemsColumn.AddChild(_items);
+        itemsColumn.AddChild(_itemScroll = Scroller(_items));
 
-        // Line the item list up beside the category column once sizes are known.
-        categories.Resized += () => _itemsPanel.Position = categories.Position + new Vector2(categories.Size.X + 6, 0);
+    }
+
+    /// <summary>Fits both columns between the bars at the top and bottom; they scroll if there is not enough height.</summary>
+    public void Fit(float top, float bottom)
+    {
+        _categories.Position = new Vector2(8, top);
+        Limit(_categoryScroll, bottom - top - 18);
+        Limit(_itemScroll, bottom - top - 50);
+        _categories.ResetSize();
+        _itemsPanel.ResetSize();
+        _itemsPanel.Position = _categories.Position + new Vector2(_categories.Size.X + 6, 0);
+    }
+
+    private static void Limit(ScrollContainer scroll, float height)
+    {
+        Vector2 wanted = scroll.GetChild<Control>(0).GetCombinedMinimumSize();
+        bool tooTall = wanted.Y > height;
+        scroll.CustomMinimumSize = new Vector2(wanted.X + (tooTall ? 12 : 0), Mathf.Max(60, Mathf.Min(wanted.Y, height)));
+    }
+
+    private static ScrollContainer Scroller(Control content)
+    {
+        var scroll = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled };
+        content.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        scroll.AddChild(content);
+        return scroll;
     }
 
     /// <summary>Closes the item list and clears the highlighted category when the tool goes back to Select.</summary>

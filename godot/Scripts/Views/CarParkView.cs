@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Godot;
 using SupermarketTycoon.Core;
 using SupermarketTycoon.Core.Building;
@@ -25,6 +26,7 @@ public partial class CarParkView : Node3D
         public Node3D? Car;
         public float Progress;      // 0 on the street, 1 parked
         public bool Leaving;
+        public bool Walkway;        // people cut across it on foot, so it is kept clear
     }
 
     private readonly List<Bay> _bays = new();
@@ -92,6 +94,7 @@ public partial class CarParkView : Node3D
         _lines.InstanceCount = lines.Count;
         for (int i = 0; i < lines.Count; i++) _lines.SetInstanceTransform(i, lines[i]);
 
+        KeepWalkwaysClear();
         // Whoever is already shopping has already parked.
         for (int i = Wanted(); i > 0; i--)
             if (FreeBay() is { } bay) Arrive(bay, parked: true);
@@ -189,18 +192,35 @@ public partial class CarParkView : Node3D
         return false;
     }
 
-    private int Wanted() => Math.Min(_bays.Count, (_sim!.Customers.Customers.Count + 1) / 2);
+    private int Wanted() => Math.Min(_bays.Count(b => !b.Walkway), (_sim!.Customers.Customers.Count + 1) / 2);
 
     private Bay? FreeBay()
     {
         int free = 0;
         foreach (Bay bay in _bays)
-            if (bay.Car is null) free++;
+            if (bay.Car is null && !bay.Walkway) free++;
         if (free == 0) return null;
         int pick = _random.Next(free);
         foreach (Bay bay in _bays)
-            if (bay.Car is null && pick-- == 0) return bay;
+            if (bay.Car is null && !bay.Walkway && pick-- == 0) return bay;
         return null;
+    }
+
+    /// <summary>A bay that shoppers walk through is not used for parking, so nobody walks through a car.</summary>
+    private void KeepWalkwaysClear()
+    {
+        foreach (Core.Customers.Customer c in _sim!.Customers.Customers)
+            foreach (Bay bay in _bays)
+            {
+                if (bay.Walkway) continue;
+                bool across = Mathf.Abs(Mathf.Sin(bay.Yaw)) > 0.5f;
+                float dx = Mathf.Abs(c.X - bay.Centre.X), dz = Mathf.Abs(c.Z - bay.Centre.Z);
+                if ((across ? dz : dx) > 1.05f || (across ? dx : dz) > 2.4f) continue;
+                bay.Walkway = true;
+                bay.Car?.QueueFree();
+                bay.Car = null;
+                break;
+            }
     }
 
     private void Arrive(Bay bay, bool parked)
@@ -223,6 +243,7 @@ public partial class CarParkView : Node3D
         }
 
         if (_bays.Count == 0 || _sim.Clock.Speed == 0) return;
+        KeepWalkwaysClear();
         float step = (float)delta * (1f + 0.4f * (_sim.Clock.Speed - 1));
         int here = 0;
         bool turning = false;

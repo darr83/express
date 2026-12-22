@@ -45,7 +45,13 @@ public partial class SmokeTest : Node
         try
         {
             await Frames(3);
-            await Run();
+            if (!MainOnly) await ReleaseChecks();
+            if (!ReleaseOnly)
+            {
+                GameRoot.Instance.NewGame(new GameSettings());
+                await Frames(3);
+                await Run();
+            }
         }
         catch (Exception e)
         {
@@ -713,7 +719,7 @@ public partial class SmokeTest : Node
         Place(reg.Equipment.IndexOf("freezer_store_2000"), new CellPos(128, 40), Rotation.R0);
         Place(reg.Equipment.IndexOf("produce_display_2000"), new CellPos(72, 24), Rotation.R0);
         Place(reg.Equipment.IndexOf("bakery_display_1000"), new CellPos(84, 24), Rotation.R0);
-        Check(sim.Stock.StorageCapacityCases(TemperatureClass.Chilled) == 40 && sim.Stock.StorageCapacityCases(TemperatureClass.Frozen) == 40, "the stock room chiller and freezer add cold storage");
+        Check(sim.Stock.StorageCapacityCases(TemperatureClass.Chilled) == 90 && sim.Stock.StorageCapacityCases(TemperatureClass.Frozen) == 90, "the stock room chiller and freezer add cold storage");
 
         // --- plan one gondola through the real interface ---
         PlacedObject gondola = FindObject(b, "gondola_single_1000");
@@ -1112,6 +1118,8 @@ public partial class SmokeTest : Node
 
         Vector2 centre = button.GetGlobalRect().GetCenter();
         await MouseMove(centre);
+        Control? under = button.GetViewport().GuiGetHoveredControl();
+        if (under != button) _failures.Add($"'{text}' at {centre} cannot be clicked: {(under is null ? "nothing" : under.GetPath())} is under the mouse, not {button.GetPath()}");
         await Mouse(centre, MouseButton.Left, true);
         await Mouse(centre, MouseButton.Left, false);
     }

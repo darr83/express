@@ -89,6 +89,21 @@ public static class GameTheme
             t.SetColor("font_hover_pressed_color", type, Colors.White);
         }
 
+        // Tick boxes and switches, drawn so that "off" is as plain to see as "on".
+        const string box = "<rect x='1.5' y='1.5' width='17' height='17' rx='4' fill='{0}' stroke='{1}' stroke-width='1.6'/>{2}";
+        const string tick = "<path d='M5.5 10.4 L8.8 13.6 L14.8 6.8' fill='none' stroke='white' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/>";
+        t.SetIcon("checked", "CheckBox", Svg(20, 20, string.Format(box, "#2fa66a", "#46c987", tick)));
+        t.SetIcon("unchecked", "CheckBox", Svg(20, 20, string.Format(box, "#101822", "#6b8199", "")));
+        t.SetIcon("checked_disabled", "CheckBox", Svg(20, 20, string.Format(box, "#28503c", "#3c6b53", tick)));
+        t.SetIcon("unchecked_disabled", "CheckBox", Svg(20, 20, string.Format(box, "#101822", "#3a4959", "")));
+        t.SetConstant("h_separation", "CheckBox", 9);
+        const string track = "<rect x='1' y='1' width='40' height='20' rx='10' fill='{0}' stroke='{1}' stroke-width='1.4'/><circle cx='{2}' cy='11' r='7' fill='white'/>";
+        foreach (string state in new[] { "", "_mirrored", "_disabled", "_disabled_mirrored" })
+        {
+            t.SetIcon("checked" + state, "CheckButton", Svg(42, 22, string.Format(track, "#2fa66a", "#46c987", 31)));
+            t.SetIcon("unchecked" + state, "CheckButton", Svg(42, 22, string.Format(track, "#2b394a", "#6b8199", 11)));
+        }
+
         // Typing.
         foreach (string type in new[] { "LineEdit", "TextEdit" })
         {
@@ -162,6 +177,16 @@ public static class GameTheme
         t.SetStylebox("separator", "HSeparator", new StyleBoxLine { Color = new Color(Line, 0.8f), Thickness = 1 });
         t.SetStylebox("separator", "VSeparator", new StyleBoxLine { Color = new Color(Line, 0.8f), Thickness = 1, Vertical = true });
         return t;
+    }
+
+    /// <summary>A small icon from SVG shapes, drawn at twice its size so it stays sharp when the interface is scaled up.</summary>
+    private static Texture2D Svg(int width, int height, string shapes)
+    {
+        var image = new Image();
+        image.LoadSvgFromString($"<svg xmlns='http://www.w3.org/2000/svg' width='{width}' height='{height}' viewBox='0 0 {width} {height}'>{shapes}</svg>", 2f);
+        ImageTexture texture = ImageTexture.CreateFromImage(image);
+        texture.SetSizeOverride(new Vector2I(width, height));
+        return texture;
     }
 
     /// <summary>A heading in the bold face.</summary>

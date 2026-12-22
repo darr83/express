@@ -45,7 +45,7 @@ public partial class FixturePanel : PanelContainer
         SetAnchorsAndOffsetsPreset(LayoutPreset.RightWide);
         OffsetTop = 96;
         OffsetBottom = -44;
-        OffsetLeft = -430;
+        OffsetLeft = -500;
         OffsetRight = -8;
         GrowHorizontal = GrowDirection.Begin;
 
@@ -204,7 +204,7 @@ public partial class FixturePanel : PanelContainer
                     row.AddChild(new Label
                     {
                         Text = p.DisplayName,
-                        ClipText = true,
+                        TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis,
                         SizeFlagsHorizontal = SizeFlags.ExpandFill,
                         TooltipText = $"{p.DisplayName}\nSells for {Finance.FormatPrice(stock.RetailPrice(product))}, costs {Finance.FormatPrice(stock.CostPrice(product))}\n{stock.WarehouseUnits(product)} in the warehouse",
                         MouseFilter = MouseFilterEnum.Stop,

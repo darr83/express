@@ -88,7 +88,7 @@ public partial class ProductsWindow : PanelContainer
             FocusMode = FocusModeEnum.None,
         };
         string[] titles = { "Product", "Brand", "Cost", "Price", "Margin", "On shelf", "Warehouse", "Case of" };
-        int[] widths = { 0, 170, 70, 70, 70, 90, 90, 70 };
+        int[] widths = { 0, 160, 70, 70, 74, 90, 108, 86 };
         for (int i = 0; i < titles.Length; i++)
         {
             _tree.SetColumnTitle(i, titles[i]);

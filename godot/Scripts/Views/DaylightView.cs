@@ -22,14 +22,15 @@ public partial class DaylightView : Node3D
     private static readonly (float Hour, float Height, float Sun, Color SunColour, float Ambient, Color AmbientColour, Color Sky)[] Hours =
     {
         (0f, 52f, 0.10f, new("#9db8ff"), 0.34f, new("#6f86bd"), new("#121a2e")),
-        (4.5f, 52f, 0.10f, new("#9db8ff"), 0.34f, new("#6f86bd"), new("#141d33")),
-        (6f, 28f, 0.55f, new("#ffb27a"), 0.42f, new("#a9b4d6"), new("#8d8fb0")),
-        (7.5f, 36f, 0.98f, new("#ffdcae"), 0.47f, new("#c6d2ea"), new("#a4c0dc")),
+        (4f, 52f, 0.10f, new("#9db8ff"), 0.34f, new("#6f86bd"), new("#141d33")),
+        (5.25f, 28f, 0.45f, new("#ffb27a"), 0.42f, new("#a9b4d6"), new("#8d8fb0")),
+        (6f, 32f, 0.92f, new("#ffd09c"), 0.48f, new("#c2cde8"), new("#a0b4d2")),
+        (7.5f, 38f, 1.06f, new("#ffe4bf"), 0.49f, new("#c9d6ee"), new("#a0c1de")),
         (10f, 48f, 1.18f, new("#fff1dc"), 0.50f, new("#cfe0f5"), new("#9cc3e0")),
         (14f, 52f, 1.18f, new("#fff5e6"), 0.50f, new("#cfe0f5"), new("#9cc3e0")),
-        (17f, 38f, 1.02f, new("#ffe0b0"), 0.47f, new("#cbd3e6"), new("#a5bfd8")),
-        (19f, 27f, 0.62f, new("#ff9f62"), 0.42f, new("#b0a9c9"), new("#b08d93")),
-        (20.5f, 40f, 0.14f, new("#8f9fe0"), 0.36f, new("#7c8cc0"), new("#2b3355")),
+        (18f, 38f, 1.02f, new("#ffe0b0"), 0.47f, new("#cbd3e6"), new("#a5bfd8")),
+        (19.75f, 27f, 0.74f, new("#ffab74"), 0.48f, new("#bdb6d2"), new("#b08d93")),
+        (21f, 40f, 0.14f, new("#8f9fe0"), 0.36f, new("#7c8cc0"), new("#2b3355")),
         (24f, 52f, 0.10f, new("#9db8ff"), 0.34f, new("#6f86bd"), new("#121a2e")),
     };
 
@@ -105,7 +106,7 @@ public partial class DaylightView : Node3D
         float t = Mathf.SmoothStep(0f, 1f, Mathf.Clamp((hour - a.Hour) / (b.Hour - a.Hour), 0f, 1f));
 
         // The sun crosses from the east to the west; the moon keeps to one side.
-        float across = Mathf.Clamp((hour - 6f) / 13f, 0f, 1f);
+        float across = Mathf.Clamp((hour - 6f) / 14f, 0f, 1f);
         float heading = Mathf.Lerp(38f, -62f, across);
         _sun.RotationDegrees = new Vector3(-Mathf.Lerp(a.Height, b.Height, t), heading, 0f);
         _sun.LightColor = a.SunColour.Lerp(b.SunColour, t);

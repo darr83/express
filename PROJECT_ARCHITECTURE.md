@@ -659,13 +659,13 @@ The Core library cannot see Godot `Resource`s, so at startup the bridge converts
 | `IsometricCameraRig` | `Camera` | Orthographic camera: pan, zoom, 90° rotation, ground picking. |
 | `GroundView`, `FloorView`, `WallView`, `WallGeometry`, `ObjectView` | `Views` | Draw the plot, floors, walls and doors (with cutaway), and equipment. Listen to `BuildingModel` events. |
 | `BuildController`, `BuildTool`, `SelectTool`, `FloorTool`, `WallTool`, `OpeningTool`, `ObjectTool`, `PasteTool`, `ExpandPlotTool`, `ObjectGroup`, `PreviewLayer` | `Build` | Tool state machine, the seven tools, the clipboard, and all placement previews (pooled ghosts, so a whole group can be previewed). |
-| `CustomerView` | `Views` | Draws all customers with three MultiMeshes (bodies, heads, baskets); picks a customer under the mouse. |
+| `CustomerView` | `Views` | Draws all customers, their baskets, trolleys and shopping with MultiMeshes; picks a customer under the mouse. |
 | `DeliveryView` | `Views` | The lorry beside the plot and the cases waiting at the delivery point. |
 | `MarketWindow`, `FinanceWindow` | `UI` | The market screen (suppliers, deliveries, events and news, competitors) and the finance screen (profit and cash, balance sheet and bills, loans). |
 | `StaffView` | `Views` | Draws staff on the premises in uniform colours with MultiMeshes; a loaded stacker carries a box. |
 | `StaffWindow` | `UI` | The staff screen: team, shifts, pay, training, dismissal, applicants and hiring. |
 | `CustomersWindow`, `CustomerCard` | `UI` | The customers screen and the card shown when a customer is clicked. |
-| `ProductView` | `Views` | Draws shelf stock: one MultiMesh per stocked fixture, attached to the fixture's model, one box per stack of units. |
+| `ProductView` | `Views` | Draws shelf stock: MultiMeshes attached to the fixture's model, one per pack shape, with each product's printed label. |
 | `UIRoot`, `BuildMenu`, `SaveLoadDialog`, `ProductsWindow`, `FixturePanel` | `UI` | Top bar with clock, speed and money; data-driven build menu; hint bar; save/load window; products screen; shelf planner. |
 | `SaveSlotService` | `Persistence` | Save slot files in `user://saves`, written atomically. |
 | `SmokeTest` | `Dev` | Automated play-through, run with `-- --smoke-test`. |
@@ -741,7 +741,7 @@ Gzip-compressed JSON: `formatVersion`, `meta` (name, time, counts) and `building
 
 ### Testing
 
-* `dotnet test src/SupermarketTycoon.Core.Tests`: 108 unit tests on the Core library.
+* `dotnet test src/SupermarketTycoon.Core.Tests`: 115 unit tests on the Core library.
 * `godot --path godot -- --smoke-test [--screenshots=<folder>]`: runs the real game, drives it with mouse and keyboard events and through the tools, saves, reloads, and exits 0 or 1.
 
 ### Staff (Milestone 5)
@@ -792,3 +792,38 @@ New Core class: `HomeDeliverySystem`, `OnlineOrder` (`Operations/HomeDelivery.cs
 * **Sound** is one node. `AudioDirector` builds short `AudioStreamWav` buffers from formulas at start-up, plays them from a pool of eight players with a per-sound minimum gap, and listens to simulation events (`Customers.Paid`, `Construction.HistoryChanged`, `Market.DeliveryArrived`) and to UI buttons and news lines.
 * **Export.** The preset's include filter adds `*.json`, because product and material data are read as plain files. `AssetRegistry` already strips the `.remap` suffix that exported resources are listed with.
 * Save format 6.
+
+### Release polish (version 1.0)
+
+**Asset scripts.** Everything can be made again from source, in this order:
+
+| Script | Makes |
+|---|---|
+| `tools/generate_products.py` | Product JSON, one file per department. `RENAMED` maps old brand names to new ones; ids never change, so saves keep working. |
+| `tools/generate_packaging.py` | `Assets/Packaging/labels.webp` (one label per product, imported as a texture array), `pictures.webp` (interface pictures) and `packaging.json`. |
+| `art/Blender/_Scripts/product_packs.py` | The 37 pack shapes. The second UV coordinate carries which part (label, cap, glass) a face belongs to. |
+| `art/Blender/_Scripts/world_models.py` | The person, trolley, basket, cars, van, trees, hedge, houses and street lamp. |
+| `art/Blender/_Scripts/generate_placeholders.py` | Equipment, doors, windows and walls. |
+| `tools/generate_branding.py` | Icon and splash screen. |
+
+**New classes.**
+
+| Class | Folder | Role |
+|---|---|---|
+| `StarterStore` | Core | Builds, stocks and staffs the ready-built store through the same commands and systems the player uses. |
+| `PackagingLibrary` | `Assets` | Which pack shape and label a product uses; interface pictures. |
+| `PersonFigure` | `Views` | Pose, clothing and look of a person as MultiMesh instance data for `person.gdshader`. Used by customers and staff. |
+| `NeighbourhoodView` | `Views` | Streets, houses, trees, lamps and traffic around the plot. |
+| `CarParkView` | `Views` | Finds bays in car park zones and fills them to match the number of shoppers. A bay that a shopper walks through becomes a walkway. |
+| `DaylightView` | `Views` | Sun, sky and shop lights by the clock; applies the graphics quality. |
+| `GameOptions` | `Persistence` | The player's settings, in `user://settings.cfg`. Separate from saves. |
+| `Automation` | `Dev` | True while a test or the gallery is driving, so autosave and the title screen keep out of the way. |
+| `MenuScreens`, `GuidePanel`, `GameTheme` | `UI` | Title, pause, settings and help screens; the getting-started list; the one place colours, fonts and control styles are set. |
+| `ShopMusic` | `Audio` | Music written note by note in code. |
+
+**Rules worth knowing.**
+
+* The town, car park, daylight, trolleys and doors only read the simulation. Nothing in Core depends on them, and none of them is saved.
+* `CustomerSystem.FindWaysIn` picks up to five squares, at least 4 m apart and clear of car park zones, along the edge where the shortest way in is. A customer's id decides which one they use, so it needs no saved state and costs at most five flow fields.
+* Autosave is slot 0. It is offered by Continue and Load, never as a slot to save to.
+* `UIRoot.FitPanels` keeps the side panels between the two bars, whatever their height; the build menu scrolls when there is not enough room.

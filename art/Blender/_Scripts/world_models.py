@@ -296,8 +296,8 @@ def car(name, node, length, height, roof_front, roof_back, tail_high, bonnet):
     mid = (roof_front + roof_back) / 2
     for s in (-1, 1):
         for y in (mid - 0.02, base_back - 0.42):
-            x = s * (half - 0.135)
-            b.box(x - 0.035, x + 0.035, y - 0.04, y + 0.04, waist - 0.02, height - 0.07, "M_CarPaint", bevel=0.01)
+            low, high = s * (half - 0.064), s * (half - 0.064 - 0.26 * (height - 0.07 - waist))
+            windscreens(b, [((low, y - 0.045, waist - 0.02), (low, y + 0.045, waist - 0.02), (high, y + 0.040, height - 0.07), (high, y - 0.040, height - 0.07))], 0.0, "M_CarPaint")
         b.box(s * half - 0.03, s * half + 0.015, mid - 0.62, mid - 0.46, 0.76, 0.79, "M_MetalDark", bevel=0)     # door handles
         b.box(s * half - 0.03, s * half + 0.015, mid + 0.30, mid + 0.46, 0.76, 0.79, "M_MetalDark", bevel=0)
         b.box(s * (half + 0.06) - 0.07, s * (half + 0.06) + 0.07, bonnet + 0.14, bonnet + 0.26, waist, waist + 0.13, "M_CarPaint", bevel=0.03)

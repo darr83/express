@@ -66,8 +66,8 @@ public partial class NewGameDialog : Control
         grid.AddChild(_name);
         grid.AddChild(new Label { Text = "Start with" });
         _start = new OptionButton { FocusMode = FocusModeEnum.None };
-        _start.AddItem("An empty plot to build on");
         _start.AddItem("A ready-built convenience store, stocked and staffed");
+        _start.AddItem("An empty plot to build on");
         _start.ItemSelected += _ => Refresh();
         grid.AddChild(_start);
         grid.AddChild(new Label { Text = "Starting money" });
@@ -136,12 +136,12 @@ public partial class NewGameDialog : Control
     }
 
     /// <summary>True when the store comes ready built.</summary>
-    public bool ReadyBuilt => _start.Selected == 1;
+    public bool ReadyBuilt => _start.Selected == 0;
 
     /// <summary>Picks how the store starts, from code (for automated tests).</summary>
     public void ChooseStart(bool readyBuilt)
     {
-        _start.Select(readyBuilt ? 1 : 0);
+        _start.Select(readyBuilt ? 0 : 1);
         Refresh();
     }
 

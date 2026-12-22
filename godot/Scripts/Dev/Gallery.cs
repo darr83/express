@@ -69,7 +69,7 @@ public partial class Gallery : Node
         if (error is not null) throw new InvalidOperationException($"no gallery store in slot {Slot}: {error}");
         Note($"loaded, pictures ready at {Time.GetTicksMsec()} ms");
         _main.UI.Visible = Array.IndexOf(OS.GetCmdlineUserArgs(), "--gallery-ui") >= 0;
-        _main.SetGridVisible(false);
+        _main.SetGrid(GridMode.Never);
         GameRoot.Instance.Sim.Clock.SetSpeed(2);
         await Frames(90);
 
@@ -89,7 +89,7 @@ public partial class Gallery : Node
         _main.CycleWallMode();
         await Shot("rotated_close", new Vector3(18f, 0, 12f), 10f);
         _main.UI.Visible = true;
-        _main.SetGridVisible(true);
+        _main.SetGrid(GridMode.Building);
         _main.CameraRig.RotateView(-1);
         await Shot("with_interface", shop, 30f);
         GD.Print("[gallery] done");
@@ -128,12 +128,12 @@ public partial class Gallery : Node
         foreach (Core.Building.PlacedObject o in sim.Building.Objects.Values)
             if (sim.Building.DefOf(o).Id == "gondola_double_1000")
             {
-                ui.Fixture.ShowFor(o.Id);
+                (_main.Build.Tool as Build.SelectTool)?.SelectObject(o.Id);
                 break;
             }
 
         await Picture("window_shelf");
-        ui.Fixture.ShowFor(0);
+        _main.Build.SetTool(new Build.SelectTool());
         ui.Staff.Open();
         await Picture("window_staff");
         ui.Staff.Visible = false;
@@ -142,6 +142,10 @@ public partial class Gallery : Node
         ui.Finance.Visible = false;
         ui.Manage.Open();
         await Picture("window_manage");
+        ui.Manage.Visible = false;
+        GameRoot.Instance.NewGame(new Core.GameSettings { Seed = 11 });
+        await Frames(20);
+        await Picture("empty_plot_guide");
         GD.Print("[gallery] done");
     }
 
@@ -159,7 +163,7 @@ public partial class Gallery : Node
         GameRoot.Instance.NewGame(new Core.GameSettings { Seed = 11, Breakdowns = false }, "Maple Lane Stores", readyBuilt: true);
         Core.Simulation sim = GameRoot.Instance.Sim;
         _main.UI.Visible = false;
-        _main.SetGridVisible(false);
+        _main.SetGrid(GridMode.Never);
         sim.AdvanceMinutes((11.5 - sim.Clock.MinuteOfDay / 60) * 60);
         sim.Clock.SetSpeed(1);
         await Frames(40);

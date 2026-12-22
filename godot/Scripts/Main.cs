@@ -16,7 +16,7 @@ namespace SupermarketTycoon;
 /// </summary>
 public partial class Main : Node3D
 {
-    private bool _gridVisible = true;
+    private bool? _gridShown;
     private int _resumeSpeed = 1;
     private double _sinceAutosave;
     private double _drift;
@@ -41,7 +41,8 @@ public partial class Main : Node3D
     public BuildController Build { get; private set; } = null!;
     public UIRoot UI { get; private set; } = null!;
 
-    public bool GridVisible => _gridVisible;
+    /// <summary>Whether the grid shows always, never, or only while something is being built or moved.</summary>
+    public GridMode Grid { get; private set; } = GridMode.Building;
 
     public override void _Ready()
     {
@@ -141,14 +142,9 @@ public partial class Main : Node3D
         Build.Bind(sim);
         CameraRig.FramePlot(sim.Building.WidthTiles, sim.Building.DepthTiles);
         UI.BindSimulation(sim);
-        if (!game.IsBackdrop)
-        {
-            SetGridVisible(true);
-            return;
-        }
+        if (!game.IsBackdrop) return;
 
-        // The title screen looks across the shop floor with no grid, from the right of the menu.
-        SetGridVisible(false);
+        // The title screen looks across the shop floor from the right of the menu.
         _drift = 0;
         CameraRig.LookAt(BackdropView(0), 19f);
     }
@@ -167,9 +163,11 @@ public partial class Main : Node3D
         {
             _drift += delta;
             CameraRig.LookAt(BackdropView(_drift), 19f);
+            ShowGrid(false);
             return;
         }
 
+        ShowGrid(Grid == GridMode.Always || (Grid == GridMode.Building && Build.Tool is not SelectTool { IsMoving: false }));
         AutosaveWhenDue(delta);
     }
 
@@ -187,7 +185,7 @@ public partial class Main : Node3D
     {
         if (@event is not InputEventKey { Pressed: true, Echo: false } || !Build.InputEnabled) return;
         if (@event.IsAction(InputSetup.CycleWalls, true)) CycleWallMode();
-        else if (@event.IsAction(InputSetup.ToggleGrid, true)) SetGridVisible(!_gridVisible);
+        else if (@event.IsAction(InputSetup.ToggleGrid, true)) CycleGrid();
         else if (@event.IsAction(InputSetup.TogglePause, true)) TogglePause();
         else if (@event.IsAction(InputSetup.Speed1, true)) GameRoot.Instance.Sim.Clock.SetSpeed(1);
         else if (@event.IsAction(InputSetup.Speed2, true)) GameRoot.Instance.Sim.Clock.SetSpeed(2);
@@ -226,11 +224,21 @@ public partial class Main : Node3D
         UI.RefreshViewButtons();
     }
 
-    public void SetGridVisible(bool visible)
+    public void CycleGrid() => SetGrid((GridMode)(((int)Grid + 1) % 3));
+
+    public void SetGrid(GridMode mode)
     {
-        _gridVisible = visible;
-        Ground.SetGridVisible(visible);
-        Floors.SetGridVisible(visible);
+        Grid = mode;
         UI.RefreshViewButtons();
     }
+
+    private void ShowGrid(bool visible)
+    {
+        if (_gridShown == visible) return;
+        _gridShown = visible;
+        Ground.SetGridVisible(visible);
+        Floors.SetGridVisible(visible);
+    }
 }
+
+public enum GridMode { Building, Always, Never }

@@ -18,7 +18,7 @@ public partial class UIRoot : CanvasLayer
     private Simulation _sim = null!;
     private Control _root = null!;
     private Label _storeName = null!;
-    private Label _stats = null!;
+    private Button _expand = null!;
     private Button _undo = null!;
     private Button _redo = null!;
     private Button _walls = null!;
@@ -97,7 +97,8 @@ public partial class UIRoot : CanvasLayer
 
         // The theme goes on the window itself so that dialogs and tooltips use it too.
         GetWindow().Theme = GameTheme.Shared;
-        _root = new Control { Name = "Root", MouseFilter = Control.MouseFilterEnum.Ignore };
+        // A canvas layer does not pass the window's theme on, so the interface's own root needs it as well.
+        _root = new Control { Name = "Root", MouseFilter = Control.MouseFilterEnum.Ignore, Theme = GameTheme.Shared };
         _root.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
         AddChild(_root);
 
@@ -438,8 +439,11 @@ public partial class UIRoot : CanvasLayer
         hud.AddChild(_money);
         _today = new Label { Modulate = new Color(1, 1, 1, 0.8f), MouseFilter = Control.MouseFilterEnum.Stop };
         hud.AddChild(_today);
-        hud.AddChild(new Control { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, MouseFilter = Control.MouseFilterEnum.Ignore });
-        _trade = new Label { MouseFilter = Control.MouseFilterEnum.Ignore };
+        _trade = new Label
+        {
+            MouseFilter = Control.MouseFilterEnum.Ignore, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            HorizontalAlignment = HorizontalAlignment.Right, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis,
+        };
         hud.AddChild(_trade);
         _alerts = MakeButton("No alerts", "What needs your attention", () =>
         {
@@ -448,12 +452,13 @@ public partial class UIRoot : CanvasLayer
         });
         hud.AddChild(_alerts);
         // Second row: file, editing and view controls.
-        var row = new HBoxContainer();
-        row.AddThemeConstantOverride("separation", 8);
+        // It wraps onto another line when the window is narrow or the interface is set large.
+        var row = new HFlowContainer();
+        row.AddThemeConstantOverride("h_separation", 8);
+        row.AddThemeConstantOverride("v_separation", 4);
         rows.AddChild(row);
 
         row.AddChild(MakeButton("Menu", "Save, load, settings, help and the way out (Esc)", () => _pause.Open()));
-        row.AddChild(MakeButton("New", "Start a new store and choose its sandbox settings", () => ConfirmDiscard("Start a new store?", () => _newGame.Open())));
         row.AddChild(MakeButton("Save", "Save this store to a slot", OpenSave));
         row.AddChild(MakeButton("Load", "Load a saved store", OpenLoad));
         row.AddChild(new VSeparator());
@@ -463,11 +468,12 @@ public partial class UIRoot : CanvasLayer
         row.AddChild(_undo);
         row.AddChild(_redo);
         row.AddChild(new VSeparator());
-        row.AddChild(MakeButton("Expand plot", "Add more land to one side of the plot", () => _main.Build.SetTool(new Build.ExpandPlotTool())));
+        _expand = MakeButton("Expand plot", "Add more land to one side of the plot", () => _main.Build.SetTool(new Build.ExpandPlotTool()));
+        row.AddChild(_expand);
         row.AddChild(new VSeparator());
 
         _walls = MakeButton("Walls", "Change how walls are shown (Tab)", () => _main.CycleWallMode());
-        _grid = MakeButton("Grid", "Show or hide the grid (G)", () => _main.SetGridVisible(!_main.GridVisible));
+        _grid = MakeButton("Grid", "When the grid shows: only while building, always or never (G)", () => _main.CycleGrid());
         _zones = MakeButton("Zones", "Show or hide zones and room names", () => _main.SetZonesVisible(!_main.Zones.Shown));
         row.AddChild(_walls);
         row.AddChild(_grid);
@@ -476,9 +482,6 @@ public partial class UIRoot : CanvasLayer
         row.AddChild(MakeButton("↻", "Rotate the view right (E)", () => _main.CameraRig.RotateView(1)));
 
         row.AddChild(new Control { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, MouseFilter = Control.MouseFilterEnum.Ignore });
-        _stats = new Label { Modulate = new Color(1, 1, 1, 0.8f) };
-        row.AddChild(_stats);
-        row.AddChild(new VSeparator());
         row.AddChild(MakeButton("Customers", "Today's customers, lost sales and what people are saying", () => Toggle(_customers, () => _customers.Open())));
         row.AddChild(MakeButton("Products", "Prices, stock and ordering for every product", () => Toggle(_products, () => _products.Open())));
         row.AddChild(MakeButton("Staff", "Your team, their shifts and pay, and today's applicants", () => Toggle(_staff, () => _staff.Open())));
@@ -496,7 +499,7 @@ public partial class UIRoot : CanvasLayer
             WallViewMode.Up => "Walls: Up",
             _ => "Walls: Down",
         };
-        _grid.Text = _main.GridVisible ? "Grid: On" : "Grid: Off";
+        _grid.Text = _main.Grid switch { GridMode.Building => "Grid: Auto", GridMode.Always => "Grid: On", _ => "Grid: Off" };
         _zones.Text = _main.Zones.Shown ? "Zones: On" : "Zones: Off";
     }
 
@@ -530,7 +533,13 @@ public partial class UIRoot : CanvasLayer
             _alerts.AddThemeColorOverride("font_color", alerts.Count == 0 ? new Color(1, 1, 1, 0.7f) : GameTheme.Gold);
         }
 
-        _guide.Covered = _fixture.Visible || _customerCard.Visible || !_topBar.Visible;
+        FitPanels();
+        // Backing out of the new store window, or loading a store that had already failed, still needs an answer.
+        if (_sim.Finance.Bankrupt && !_bankrupt.Visible && !_newGame.Visible && !_saveLoad.Visible && !_pause.Visible) OnBankrupt();
+        // A full window takes the place of the build menu and the guide.
+        bool window = _customers.Visible || _products.Visible || _staff.Visible || _market.Visible || _finance.Visible || _manage.Visible;
+        _buildMenu.Visible = _topBar.Visible && !window;
+        _guide.Covered = window || _fixture.Visible || _customerCard.Visible || !_topBar.Visible;
         _fixture.ShowFor(_main.Build.Tool is Build.SelectTool { Selection.Count: 1 } select ? select.Selection[0] : 0);
         if (!_statsDirty) return;
         _statsDirty = false;
@@ -542,9 +551,16 @@ public partial class UIRoot : CanvasLayer
         int windows = 0;
         foreach (PlacedOpening o in b.Openings.Values)
             if (b.DefOf(o).Kind == OpeningKind.Window) windows++;
-        _stats.Text = $"Plot {b.WidthTiles} × {b.DepthTiles} m   Floor {floor} m²";
-        _stats.TooltipText = $"{b.Objects.Count} items, {b.Openings.Count - windows} doors, {windows} windows. Building and equipment cost {Core.Economy.Finance.Format(Core.Economy.BuildingValue.Of(b))}.";
-        _stats.MouseFilter = Control.MouseFilterEnum.Stop;
+        _expand.TooltipText = $"Add more land to one side of the plot.\nPlot {b.WidthTiles} × {b.DepthTiles} m, floor {floor} m². {b.Objects.Count} items, {b.Openings.Count - windows} doors, {windows} windows. Building and equipment cost {Core.Economy.Finance.Format(Core.Economy.BuildingValue.Of(b))}.";
+    }
+
+    /// <summary>Keeps the side panels clear of the bars, whose height depends on the window and the interface size.</summary>
+    private void FitPanels()
+    {
+        float top = Mathf.Max(96, _topBar.Size.Y + 14), bottom = _hintBar.Position.Y - 8;
+        _buildMenu.Fit(top, bottom);
+        _fixture.OffsetTop = top;
+        _guide.OffsetTop = top + 8;
     }
 
     private void RefreshHud()
@@ -604,15 +620,14 @@ public partial class UIRoot : CanvasLayer
         _toolTitle = new Label();
         _toolTitle.AddThemeColorOverride("font_color", GameTheme.Gold);
         row.AddChild(_toolTitle);
-        _toolHint = new Label { Modulate = new Color(1, 1, 1, 0.8f) };
+        _toolHint = new Label { Modulate = new Color(1, 1, 1, 0.8f), SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis };
         row.AddChild(_toolHint);
-        row.AddChild(new Control { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, MouseFilter = Control.MouseFilterEnum.Ignore });
         _message = new Label();
         row.AddChild(_message);
         row.AddChild(new VSeparator());
         row.AddChild(new Label
         {
-            Text = "Move: WASD or middle-drag    Zoom: wheel    Rotate: Q / E",
+            Text = "Move: WASD    Zoom: wheel    Rotate: Q / E",
             Modulate = new Color(1, 1, 1, 0.6f),
         });
         _sound = MakeButton("Sound: On", "Turn the game's sound on or off", () =>
