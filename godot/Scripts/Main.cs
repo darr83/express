@@ -4,22 +4,27 @@ using SupermarketTycoon.Build;
 using SupermarketTycoon.Camera;
 using SupermarketTycoon.Core;
 using SupermarketTycoon.Dev;
+using SupermarketTycoon.Persistence;
 using SupermarketTycoon.UI;
 using SupermarketTycoon.Views;
 
 namespace SupermarketTycoon;
 
 /// <summary>
-/// Root of the game scene. Creates the world (lighting, camera, views, tools, interface) and connects
+/// Root of the game scene. Creates the world (daylight, town, camera, views, tools, interface) and connects
 /// it all to the current simulation. It contains no game rules.
 /// </summary>
 public partial class Main : Node3D
 {
-    private DirectionalLight3D _sun = null!;
     private bool _gridVisible = true;
     private int _resumeSpeed = 1;
+    private double _sinceAutosave;
+    private double _drift;
 
     public IsometricCameraRig CameraRig { get; private set; } = null!;
+    public DaylightView Daylight { get; private set; } = null!;
+    public NeighbourhoodView Town { get; private set; } = null!;
+    public CarParkView CarPark { get; private set; } = null!;
     public GroundView Ground { get; private set; } = null!;
     public FloorView Floors { get; private set; } = null!;
     public WallView Walls { get; private set; } = null!;
@@ -42,21 +47,18 @@ public partial class Main : Node3D
     {
         GameRoot game = GameRoot.Instance;
 
-        AddChild(new WorldEnvironment { Name = "Environment", Environment = CreateEnvironment() });
-        _sun = new DirectionalLight3D
-        {
-            Name = "Sun",
-            RotationDegrees = new Vector3(-50f, -28f, 0f),
-            LightColor = new Color("#fff4e0"),
-            LightEnergy = 1.15f,
-            LightAngularDistance = 0f,
-            ShadowEnabled = true,
-            DirectionalShadowMode = DirectionalLight3D.ShadowMode.Orthogonal,
-            DirectionalShadowMaxDistance = 260f,
-            ShadowBlur = 1.3f,
-            ShadowOpacity = 0.82f,
-        };
-        AddChild(_sun);
+        // Closing the window saves the store first: see _Notification.
+        GetTree().AutoAcceptQuit = false;
+        GameOptions.ApplyScreen(GetWindow());
+        GameOptions.Changed += OnOptions;
+
+        Daylight = new DaylightView { Name = "Daylight" };
+        Town = new NeighbourhoodView { Name = "Town" };
+        CarPark = new CarParkView { Name = "CarPark" };
+        Daylight.Setup(Town);
+        CarPark.Setup(Town);
+        AddChild(Daylight);
+        AddChild(Town);
 
         CameraRig = new IsometricCameraRig { Name = "CameraRig" };
         Ground = new GroundView { Name = "Ground" };
@@ -76,6 +78,7 @@ public partial class Main : Node3D
         AddChild(Floors);
         AddChild(Walls);
         AddChild(Objects);
+        AddChild(CarPark);
         AddChild(Zones);
         AddChild(Products);
         AddChild(Customers);
@@ -94,18 +97,36 @@ public partial class Main : Node3D
         Build.Setup(game.Assets, CameraRig, Preview, Objects, Walls, Zones);
         UI.Setup(this);
         game.SimulationReplaced += BindSimulation;
-        BindSimulation();
+        if (Automation.Active) BindSimulation();
+        else game.ShowBackdrop();
 
         if (SmokeTest.Requested) AddChild(new SmokeTest { Name = "SmokeTest" });
         if (Gallery.Requested) AddChild(new Gallery { Name = "Gallery" });
     }
 
-    public override void _ExitTree() => GameRoot.Instance.SimulationReplaced -= BindSimulation;
+    public override void _ExitTree()
+    {
+        GameRoot.Instance.SimulationReplaced -= BindSimulation;
+        GameOptions.Changed -= OnOptions;
+    }
+
+    private void OnOptions() => GameOptions.ApplyScreen(GetWindow());
+
+    public override void _Notification(int what)
+    {
+        if (what != NotificationWMCloseRequest) return;
+        if (GameRoot.Instance.IsBackdrop || Automation.Active) GetTree().Quit();
+        else UI.LeaveStore(quit: true);
+    }
 
     private void BindSimulation()
     {
         GameRoot game = GameRoot.Instance;
         Simulation sim = game.Sim;
+        _sinceAutosave = 0;
+        Daylight.Bind(sim);
+        Town.Bind(sim);
+        CarPark.Bind(sim);
         Ground.Bind(sim);
         Floors.Bind(sim, game.Assets);
         Walls.Bind(sim, game.Assets, CameraRig);
@@ -120,15 +141,46 @@ public partial class Main : Node3D
         Build.Bind(sim);
         CameraRig.FramePlot(sim.Building.WidthTiles, sim.Building.DepthTiles);
         UI.BindSimulation(sim);
+        if (!game.IsBackdrop)
+        {
+            SetGridVisible(true);
+            return;
+        }
+
+        // The title screen looks across the shop floor with no grid, from the right of the menu.
+        SetGridVisible(false);
+        _drift = 0;
+        CameraRig.LookAt(BackdropView(0), 19f);
     }
+
+    /// <summary>A slow wander round the shop for the title screen.</summary>
+    private static Vector3 BackdropView(double time) =>
+        new(14.5f + 3.5f * Mathf.Sin((float)time * 0.05f), 0, 17f + 2.5f * Mathf.Cos((float)time * 0.037f));
 
     public override void _Process(double delta)
     {
         // A long hitch must not turn into a leap of game time.
         GameRoot.Instance.Sim.Tick(System.Math.Min(delta, 0.1));
 
-        // Shadows must reach everything the camera can see, however far back it is.
-        _sun.DirectionalShadowMaxDistance = CameraRig.Camera.Position.Z + CameraRig.Camera.Size * 1.2f;
+        Daylight.SetShadowReach(CameraRig.Camera.Position.Z + CameraRig.Camera.Size * 1.2f);
+        if (GameRoot.Instance.IsBackdrop)
+        {
+            _drift += delta;
+            CameraRig.LookAt(BackdropView(_drift), 19f);
+            return;
+        }
+
+        AutosaveWhenDue(delta);
+    }
+
+    private void AutosaveWhenDue(double delta)
+    {
+        if (Automation.Active || GameOptions.AutosaveMinutes == 0) return;
+        _sinceAutosave += delta;
+        if (_sinceAutosave < GameOptions.AutosaveMinutes * 60) return;
+        _sinceAutosave = 0;
+        if (!GameRoot.Instance.HasUnsavedChanges) return;
+        UI.Notify(GameRoot.Instance.Autosave() ?? "Autosaved.");
     }
 
     public override void _UnhandledInput(InputEvent @event)
@@ -181,33 +233,4 @@ public partial class Main : Node3D
         Floors.SetGridVisible(visible);
         UI.RefreshViewButtons();
     }
-
-    /// <summary>"--plain-render" turns the screen-space effects off, for automated runs on machines without a graphics card.</summary>
-    private static bool PlainRender => System.Array.IndexOf(OS.GetCmdlineUserArgs(), "--plain-render") >= 0;
-
-    private static Godot.Environment CreateEnvironment() => new()
-    {
-        BackgroundMode = Godot.Environment.BGMode.Color,
-        BackgroundColor = new Color("#9cc3e0"),
-        AmbientLightSource = Godot.Environment.AmbientSource.Color,
-        AmbientLightColor = new Color("#cfe0f5"),
-        AmbientLightEnergy = 0.5f,
-        // Reflections come from a soft procedural sky so metal, glass and polished floors have something to catch.
-        Sky = new Sky { SkyMaterial = new ProceduralSkyMaterial { SkyTopColor = new Color("#5d8fc9"), SkyHorizonColor = new Color("#cfe2f2"), GroundBottomColor = new Color("#56704a"), GroundHorizonColor = new Color("#cfe2f2"), SunAngleMax = 20f } },
-        ReflectedLightSource = Godot.Environment.ReflectionSource.Sky,
-        TonemapMode = Godot.Environment.ToneMapper.Aces,
-        TonemapExposure = 0.95f,
-        TonemapWhite = 6.0f,
-        SsaoEnabled = !PlainRender,
-        SsaoRadius = 0.9f,
-        SsaoIntensity = 2.2f,
-        SsaoPower = 1.4f,
-        GlowEnabled = !PlainRender,
-        GlowIntensity = 0.35f,
-        GlowBloom = 0.02f,
-        GlowHdrThreshold = 1.1f,
-        AdjustmentEnabled = true,
-        AdjustmentContrast = 1.06f,
-        AdjustmentSaturation = 1.1f,
-    };
 }

@@ -300,7 +300,7 @@ public partial class BuildMenu : Control
         var line = new HBoxContainer();
         line.AddThemeConstantOverride("separation", 3);
         line.AddChild(button);
-        line.AddChild(UIRoot.MakeButton("✕", $"Delete '{text}'", onDelete));
+        line.AddChild(UIRoot.MakeButton("×", $"Delete '{text}'", onDelete));
         _items.AddChild(line);
     }
 

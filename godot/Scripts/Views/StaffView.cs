@@ -79,16 +79,19 @@ public partial class StaffView : Node3D
             uint h = (uint)e.Id * 2246822519u;
             bool carrying = e.CarriedUnits > 0;
             Color tabard = e.Role == StaffRole.Manager || e.Senior ? new Color("#c9a227") : e.Role == StaffRole.Security ? new Color("#d8e830") : new Color("#f2e9c9");
+            (int hair, PersonFigure.Extras extras) = PersonFigure.Look((uint)e.Id + 7919u, uniform: true);
+            if (e.Role is StaffRole.Baker or StaffRole.Butcher or StaffRole.Fishmonger or StaffRole.DeliAssistant or StaffRole.Driver) extras |= PersonFigure.Extras.Cap;
+            if (e.Role == StaffRole.Manager) extras |= PersonFigure.Extras.Jacket;
             _bodies.SetInstanceTransform(shown, new Transform3D(PersonFigure.Build(yaw, h), at));
             _bodies.SetInstanceColor(shown, PersonFigure.Top(UniformOf(e.Role), tabard));
             _bodies.SetInstanceCustomData(shown, PersonFigure.Custom(
                 new Color("#1d1f26"),
                 PersonFigure.Skin[(h >> 8) % (uint)PersonFigure.Skin.Length],
                 PersonFigure.Hair[(h >> 16) % (uint)PersonFigure.Hair.Length],
-                _gait.Advance(e.Id, at, (float)delta), carrying));
+                _gait.Advance(e.Id, at, (float)delta), carrying ? PersonFigure.Pose.CarryingBox : PersonFigure.Pose.Walking, hair, extras));
             shown++;
             if (!carrying) continue;
-            _boxes.SetInstanceTransform(boxes, new Transform3D(basis, at + basis * new Vector3(0, 1.05f, 0.40f)));
+            _boxes.SetInstanceTransform(boxes, new Transform3D(basis, at + basis * new Vector3(0, 1.08f, 0.42f)));
             _boxes.SetInstanceColor(boxes, new Color("#b98c56").SrgbToLinear());
             boxes++;
         }

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Godot;
 using SupermarketTycoon.Core;
+using SupermarketTycoon.Persistence;
 
 namespace SupermarketTycoon.Audio;
 
@@ -12,7 +13,6 @@ namespace SupermarketTycoon.Audio;
 public partial class AudioDirector : Node
 {
     private const int Rate = 22050;
-    private const string SettingsPath = "user://settings.cfg";
 
     private readonly Dictionary<string, AudioStreamWav> _sounds = new();
     private readonly List<AudioStreamPlayer> _voices = new();
@@ -22,6 +22,9 @@ public partial class AudioDirector : Node
     private double _time;
     private float _murmur;
     private bool _enabled = true;
+    private AudioStreamPlayer _music = null!;
+    private System.Threading.Tasks.Task<byte[]>? _composing;
+    private float _musicLevel;
 
     public static AudioDirector? Instance { get; private set; }
 
@@ -35,11 +38,8 @@ public partial class AudioDirector : Node
         {
             if (_enabled == value) return;
             _enabled = value;
-            if (!value) _ambience.VolumeDb = -80;
-            var file = new ConfigFile();
-            file.Load(SettingsPath);
-            file.SetValue("audio", "enabled", value);
-            file.Save(SettingsPath);
+            if (!value) _ambience.VolumeDb = _music.VolumeDb = -80;
+            GameOptions.SoundOn = value;
         }
     }
 
@@ -62,14 +62,19 @@ public partial class AudioDirector : Node
             _ambience.Stream = null;
         }
 
+        if (_music is not null)
+        {
+            _music.Stop();
+            _music.Stream = null;
+        }
+
         foreach (AudioStreamWav sound in _sounds.Values) sound.Dispose();
         _sounds.Clear();
     }
 
     public override void _Ready()
     {
-        var file = new ConfigFile();
-        if (file.Load(SettingsPath) == Error.Ok) _enabled = file.GetValue("audio", "enabled", true).AsBool();
+        _enabled = GameOptions.SoundOn;
 
         _sounds["click"] = Tone(0.045, t => Math.Sin(t * 2 * Math.PI * 1400) * Decay(t, 0.012) * 0.35);
         _sounds["place"] = Tone(0.16, t => (Math.Sin(t * 2 * Math.PI * (150 - 260 * t)) * 0.8 + Noise(t) * 0.25 * Decay(t, 0.01)) * Decay(t, 0.05) * 0.6);
@@ -89,6 +94,11 @@ public partial class AudioDirector : Node
         _ambience = new AudioStreamPlayer { Name = "Ambience", Stream = Murmur(), VolumeDb = -80 };
         AddChild(_ambience);
         _ambience.Play();
+
+        // The music takes a moment to work out, so it is written in the background and fades in when it is ready.
+        _music = new AudioStreamPlayer { Name = "Music", VolumeDb = -80 };
+        AddChild(_music);
+        if (!Dev.Automation.Active) _composing = System.Threading.Tasks.Task.Run(ShopMusic.Compose);
     }
 
     public void Bind(Simulation sim)
@@ -125,6 +135,7 @@ public partial class AudioDirector : Node
         {
             if (voice.Playing) continue;
             voice.Stream = stream;
+            voice.VolumeDb = Mathf.LinearToDb(Mathf.Max(0.0001f, GameOptions.EffectsVolume * 1.25f));
             voice.Play();
             Played++;
             return;
@@ -138,7 +149,22 @@ public partial class AudioDirector : Node
         float target = 0;
         if (_enabled && _sim is not null && _sim.Clock.Speed > 0) target = Mathf.Clamp(_sim.Customers.Customers.Count / 60f, 0f, 1f);
         _murmur = Mathf.MoveToward(_murmur, target, (float)delta * 0.5f);
-        _ambience.VolumeDb = _murmur <= 0.001f ? -80 : Mathf.LinearToDb(_murmur * 0.22f);
+        _ambience.VolumeDb = _murmur * GameOptions.AmbienceVolume <= 0.001f ? -80 : Mathf.LinearToDb(_murmur * 0.3f * GameOptions.AmbienceVolume);
+
+        if (_composing is { IsCompletedSuccessfully: true })
+        {
+            byte[] tune = _composing.Result;
+            _composing = null;
+            _music.Stream = new AudioStreamWav
+            {
+                Format = AudioStreamWav.FormatEnum.Format16Bits, MixRate = ShopMusic.Rate, Stereo = true, Data = tune,
+                LoopMode = AudioStreamWav.LoopModeEnum.Forward, LoopBegin = 0, LoopEnd = tune.Length / 4,
+            };
+            _music.Play();
+        }
+
+        _musicLevel = Mathf.MoveToward(_musicLevel, _enabled ? GameOptions.MusicVolume : 0f, (float)delta * 0.35f);
+        _music.VolumeDb = _musicLevel <= 0.001f ? -80 : Mathf.LinearToDb(_musicLevel * 0.5f);
     }
 
     private static double Decay(double t, double tau) => Math.Exp(-t / tau);

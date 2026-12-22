@@ -54,7 +54,7 @@ public sealed record GameSettings
 /// </summary>
 public sealed class Simulation
 {
-    public const string GameVersion = "0.1.0";
+    public const string GameVersion = "1.0.0";
 
     public Simulation(DefinitionRegistry registry, GameSettings settings)
         : this(registry, new BuildingModel(registry, settings.PlotWidthTiles, settings.PlotDepthTiles), settings)
@@ -228,7 +228,14 @@ public sealed class Simulation
             else if (HomeDelivery.WaitingCount >= 6) alerts.Add($"{HomeDelivery.WaitingCount} online orders are waiting: one driver cannot keep up");
         }
 
-        if (Customers.Cleanliness < 50) alerts.Add("The store is dirty: hire a cleaner");
+        if (Customers.Cleanliness < 50)
+        {
+            bool cleaner = false;
+            foreach (Employee e in Staff.Employees)
+                if (e.Role == StaffRole.Cleaner) cleaner = true;
+            alerts.Add(cleaner ? "The store is dirty: your cleaners cannot keep up, so take on another" : "The store is dirty: hire a cleaner");
+        }
+
         if (Customers.Today.StolenUnits >= 20 && !Customers.GuardOnDuty) alerts.Add($"{Customers.Today.StolenUnits} units have been stolen today and there is no security guard");
         foreach (Employee e in Staff.Employees)
             if (e.Morale < 25) alerts.Add($"{e.Name} is very unhappy and may resign");

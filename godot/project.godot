@@ -11,9 +11,15 @@ config_version=5
 [application]
 
 config/name="Supermarket Tycoon"
-config/version="0.1.0"
+config/version="1.0.0"
+config/description="Build, stock, staff and run a British supermarket."
 run/main_scene="res://Scenes/Main.tscn"
+boot_splash/bg_color=Color(0.051, 0.09, 0.133, 1)
+boot_splash/image="res://Assets/Branding/splash.png"
+boot_splash/fullsize=false
 config/features=PackedStringArray("4.8", "C#", "Forward Plus")
+config/icon="res://Assets/Branding/icon.png"
+config/windows_native_icon="res://Assets/Branding/icon.ico"
 
 [autoload]
 

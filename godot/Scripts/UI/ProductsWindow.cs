@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Godot;
+using SupermarketTycoon.Bridge;
 using SupermarketTycoon.Core;
 using SupermarketTycoon.Core.Definitions;
 using SupermarketTycoon.Core.Economy;
@@ -217,6 +218,12 @@ public partial class ProductsWindow : PanelContainer
                 TreeItem row = _tree.CreateItem(heading);
                 row.SetMetadata(ColName, index);
                 row.SetText(ColName, p.DisplayName + (p.AgeRestricted ? "  (18+)" : ""));
+                if (GameRoot.Instance.Assets.Packaging.PictureOf(index) is { } picture)
+                {
+                    row.SetIcon(ColName, picture);
+                    row.SetIconMaxWidth(ColName, 30);
+                }
+
                 row.SetText(ColBrand, p.Brand);
                 row.SetText(ColCase, p.CaseSize.ToString());
                 for (int c = ColCost; c <= ColCase; c++) row.SetTextAlignment(c, HorizontalAlignment.Right);

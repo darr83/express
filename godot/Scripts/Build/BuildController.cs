@@ -41,6 +41,9 @@ public partial class BuildController : Node
 
     public event Action? ToolChanged;
 
+    /// <summary>Esc was pressed with nothing to cancel, so it is free to close a window or open the menu.</summary>
+    public event Action? EscapeUnused;
+
     /// <summary>A plain click (no drag) with the Select tool that selected nothing: the screen position.</summary>
     public event Action<Vector2>? EmptyClick;
 
@@ -157,17 +160,22 @@ public partial class BuildController : Node
         else if (key.IsAction(InputSetup.Duplicate, true)) _tool.Duplicate();
         else if (key.IsAction(InputSetup.Copy, true)) _tool.Copy();
         else if (key.IsAction(InputSetup.Paste, true)) Paste();
-        else if (key.IsAction(InputSetup.Cancel, true)) CancelOrSelect();
+        else if (key.IsAction(InputSetup.Cancel, true))
+        {
+            if (!CancelOrSelect()) EscapeUnused?.Invoke();
+        }
         else return;
 
         GetViewport().SetInputAsHandled();
     }
 
-    /// <summary>Cancels what the tool is doing; if it was doing nothing, goes back to the Select tool.</summary>
-    private void CancelOrSelect()
+    /// <summary>Cancels what the tool is doing; if it was doing nothing, goes back to the Select tool. False if there was nothing to do.</summary>
+    private bool CancelOrSelect()
     {
-        if (_tool.Cancel()) return;
-        if (_tool is not SelectTool) SetTool(new SelectTool());
+        if (_tool.Cancel()) return true;
+        if (_tool is SelectTool) return false;
+        SetTool(new SelectTool());
+        return true;
     }
 
     public override void _Process(double delta)

@@ -59,6 +59,19 @@ public partial class UIRoot : CanvasLayer
     private ManageWindow _manage = null!;
     private NewGameDialog _newGame = null!;
     private Button _sound = null!;
+    private TitleScreen _title = null!;
+    private PauseMenu _pause = null!;
+    private SettingsScreen _settings = null!;
+    private HelpScreen _help = null!;
+    private GuidePanel _guide = null!;
+    private PanelContainer _topBar = null!;
+    private PanelContainer _hintBar = null!;
+
+    public SettingsScreen Settings => _settings;
+    public HelpScreen Help => _help;
+    public PauseMenu Pause => _pause;
+    public TitleScreen Title => _title;
+    public GuidePanel Guide => _guide;
 
     public NewGameDialog NewGame => _newGame;
     private Button _alerts = null!;
@@ -82,6 +95,8 @@ public partial class UIRoot : CanvasLayer
     {
         _main = main;
 
+        // The theme goes on the window itself so that dialogs and tooltips use it too.
+        GetWindow().Theme = GameTheme.Shared;
         _root = new Control { Name = "Root", MouseFilter = Control.MouseFilterEnum.Ignore };
         _root.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
         AddChild(_root);
@@ -121,6 +136,10 @@ public partial class UIRoot : CanvasLayer
         _root.AddChild(_manage);
         _manage.Setup();
 
+        _guide = new GuidePanel { Name = "Guide" };
+        _root.AddChild(_guide);
+        _guide.Setup();
+
         // News and alerts appear briefly above the hint bar.
         _toast = new PanelContainer { Name = "Toast", Visible = false, MouseFilter = Control.MouseFilterEnum.Ignore };
         _toast.AnchorLeft = _toast.AnchorRight = 0.5f;
@@ -157,6 +176,20 @@ public partial class UIRoot : CanvasLayer
             else _customerCard.Close();
         };
 
+        _title = new TitleScreen { Name = "TitleScreen" };
+        _root.AddChild(_title);
+        _title.Setup(this);
+        _title.VisibilityChanged += UpdateInputEnabled;
+
+        _pause = new PauseMenu { Name = "PauseMenu" };
+        _root.AddChild(_pause);
+        _pause.Setup(this);
+        _pause.VisibilityChanged += UpdateInputEnabled;
+        main.Build.EscapeUnused += () =>
+        {
+            if (!CloseWindows()) _pause.Open();
+        };
+
         _saveLoad = new SaveLoadDialog { Name = "SaveLoadDialog" };
         _root.AddChild(_saveLoad);
         _saveLoad.Setup(this);
@@ -166,6 +199,16 @@ public partial class UIRoot : CanvasLayer
         _root.AddChild(_newGame);
         _newGame.Setup();
         _newGame.VisibilityChanged += UpdateInputEnabled;
+
+        _settings = new SettingsScreen { Name = "Settings" };
+        _root.AddChild(_settings);
+        _settings.Setup();
+        _settings.VisibilityChanged += UpdateInputEnabled;
+
+        _help = new HelpScreen { Name = "Help" };
+        _root.AddChild(_help);
+        _help.Setup();
+        _help.VisibilityChanged += UpdateInputEnabled;
 
         _confirm = new ConfirmationDialog { Name = "Confirm", Title = "Please confirm" };
         _confirm.Confirmed += () => _onConfirm?.Invoke();
@@ -198,6 +241,11 @@ public partial class UIRoot : CanvasLayer
         _sim = sim;
         _sim.Construction.HistoryChanged += OnHistoryChanged;
         _storeName.Text = GameRoot.Instance.StoreName;
+        CloseWindows();
+        _toast.Visible = false;
+        _pause.Dismiss();
+        _guide.Bind(sim);
+        SetInStore(!GameRoot.Instance.IsBackdrop);
         _products.Bind(sim);
         _fixture.Bind(sim);
         _customers.Bind(sim);
@@ -243,6 +291,60 @@ public partial class UIRoot : CanvasLayer
         _sim.HomeDelivery.OrderChanged -= OnOnlineOrder;
     }
 
+    /// <summary>Switches between playing a store and the title screen in front of one.</summary>
+    private void SetInStore(bool inStore)
+    {
+        _topBar.Visible = _hintBar.Visible = _buildMenu.Visible = inStore;
+        if (inStore) _title.Visible = false;
+        else _title.Open();
+        UpdateInputEnabled();
+    }
+
+    /// <summary>The windows opened from the top bar. Only one is open at a time.</summary>
+    private Control[] Windows => new Control[] { _products, _customers, _staff, _market, _finance, _manage };
+
+    /// <summary>Closes whichever window is open. False if none was.</summary>
+    private bool CloseWindows()
+    {
+        bool any = _customerCard.Visible;
+        if (any) _customerCard.Close();
+        foreach (Control window in Windows)
+        {
+            any |= window.Visible;
+            window.Visible = false;
+        }
+
+        return any;
+    }
+
+    /// <summary>Opens a window in place of any other, or closes it if it is already open.</summary>
+    private void Toggle(Control window, System.Action open)
+    {
+        bool wasOpen = window.Visible;
+        CloseWindows();
+        if (!wasOpen) open();
+    }
+
+    public void OpenSave() => _saveLoad.Open(SaveLoadDialog.Mode.Save);
+
+    public void CloseSaveLoad() => _saveLoad.Visible = false;
+
+    public void OpenLoad() => _saveLoad.Open(SaveLoadDialog.Mode.Load);
+
+    /// <summary>Saves the store and goes back to the title screen, or leaves the game altogether.</summary>
+    public void LeaveStore(bool quit)
+    {
+        void Go()
+        {
+            if (quit) GetTree().Quit();
+            else GameRoot.Instance.ShowBackdrop();
+        }
+
+        string? error = GameRoot.Instance.Autosave();
+        if (error is null) Go();
+        else Confirm($"{error}\n\nLeave anyway? Anything since your last save will be lost.", Go);
+    }
+
     private void OnOnlineOrder(Core.Operations.OnlineOrder order)
     {
         if (order.Status == Core.Operations.OnlineOrderStatus.Missed) Toast($"Online order {order.Id} was not delivered. The customer is not pleased.", true);
@@ -280,6 +382,7 @@ public partial class UIRoot : CanvasLayer
     /// <summary>Shows a line of news above the hint bar for a few seconds.</summary>
     public void Toast(string text, bool bad)
     {
+        if (_title.Visible) return;
         _toastText.Text = text;
         Audio.AudioDirector.Instance?.Play(bad ? "alert" : "chime", 1.0);
         _toastText.AddThemeColorOverride("font_color", bad ? new Color("#ffb4a8") : new Color("#e8f4e8"));
@@ -295,7 +398,7 @@ public partial class UIRoot : CanvasLayer
 
     private void BuildTopBar()
     {
-        var bar = new PanelContainer { Name = "TopBar" };
+        var bar = _topBar = new PanelContainer { Name = "TopBar" };
         bar.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.TopWide);
         _root.AddChild(bar);
 
@@ -311,10 +414,12 @@ public partial class UIRoot : CanvasLayer
         rows.AddChild(hud);
         _storeName = new Label { Text = "My Supermarket" };
         _storeName.AddThemeFontSizeOverride("font_size", 20);
+        _storeName.AddThemeFontOverride("font", GameTheme.Bold);
         hud.AddChild(_storeName);
         hud.AddChild(new VSeparator());
         _clock = new Label { CustomMinimumSize = new Vector2(196, 0) };
         _clock.AddThemeFontSizeOverride("font_size", 18);
+        _clock.AddThemeFontOverride("font", GameTheme.SemiBold);
         hud.AddChild(_clock);
         string[] speedNames = { "Pause", "1×", "2×", "4×", "8×" };
         string[] speedTips = { "Stop the clock (Space)", "Normal speed (1)", "Double speed (2)", "Four times speed (3)", "Eight times speed (4)" };
@@ -329,22 +434,28 @@ public partial class UIRoot : CanvasLayer
         hud.AddChild(new VSeparator());
         _money = new Label { TooltipText = "Money in the bank", MouseFilter = Control.MouseFilterEnum.Stop };
         _money.AddThemeFontSizeOverride("font_size", 18);
+        _money.AddThemeFontOverride("font", GameTheme.SemiBold);
         hud.AddChild(_money);
         _today = new Label { Modulate = new Color(1, 1, 1, 0.8f), MouseFilter = Control.MouseFilterEnum.Stop };
         hud.AddChild(_today);
         hud.AddChild(new Control { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, MouseFilter = Control.MouseFilterEnum.Ignore });
         _trade = new Label { MouseFilter = Control.MouseFilterEnum.Ignore };
         hud.AddChild(_trade);
-        _alerts = MakeButton("No alerts", "What needs your attention", () => _manage.Open(0));
+        _alerts = MakeButton("No alerts", "What needs your attention", () =>
+        {
+            CloseWindows();
+            _manage.Open(0);
+        });
         hud.AddChild(_alerts);
         // Second row: file, editing and view controls.
         var row = new HBoxContainer();
         row.AddThemeConstantOverride("separation", 8);
         rows.AddChild(row);
 
+        row.AddChild(MakeButton("Menu", "Save, load, settings, help and the way out (Esc)", () => _pause.Open()));
         row.AddChild(MakeButton("New", "Start a new store and choose its sandbox settings", () => ConfirmDiscard("Start a new store?", () => _newGame.Open())));
-        row.AddChild(MakeButton("Save", "Save this store to a slot", () => _saveLoad.Open(SaveLoadDialog.Mode.Save)));
-        row.AddChild(MakeButton("Load", "Load a saved store", () => _saveLoad.Open(SaveLoadDialog.Mode.Load)));
+        row.AddChild(MakeButton("Save", "Save this store to a slot", OpenSave));
+        row.AddChild(MakeButton("Load", "Load a saved store", OpenLoad));
         row.AddChild(new VSeparator());
 
         _undo = MakeButton("Undo", "Undo (Ctrl+Z)", () => _main.Build.Undo());
@@ -361,44 +472,20 @@ public partial class UIRoot : CanvasLayer
         row.AddChild(_walls);
         row.AddChild(_grid);
         row.AddChild(_zones);
-        row.AddChild(MakeButton("⟲", "Rotate the view left (Q)", () => _main.CameraRig.RotateView(-1)));
-        row.AddChild(MakeButton("⟳", "Rotate the view right (E)", () => _main.CameraRig.RotateView(1)));
+        row.AddChild(MakeButton("↺", "Rotate the view left (Q)", () => _main.CameraRig.RotateView(-1)));
+        row.AddChild(MakeButton("↻", "Rotate the view right (E)", () => _main.CameraRig.RotateView(1)));
 
         row.AddChild(new Control { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, MouseFilter = Control.MouseFilterEnum.Ignore });
         _stats = new Label { Modulate = new Color(1, 1, 1, 0.8f) };
         row.AddChild(_stats);
         row.AddChild(new VSeparator());
-        row.AddChild(MakeButton("Customers", "Today's customers, lost sales and what people are saying", () =>
-        {
-            if (_customers.Visible) _customers.Visible = false;
-            else _customers.Open();
-        }));
-        row.AddChild(MakeButton("Products", "Prices, stock and ordering for every product", () =>
-        {
-            if (_products.Visible) _products.Visible = false;
-            else _products.Open();
-        }));
-        row.AddChild(MakeButton("Staff", "Your team, their shifts and pay, and today's applicants", () =>
-        {
-            if (_staff.Visible) _staff.Visible = false;
-            else _staff.Open();
-        }));
+        row.AddChild(MakeButton("Customers", "Today's customers, lost sales and what people are saying", () => Toggle(_customers, () => _customers.Open())));
+        row.AddChild(MakeButton("Products", "Prices, stock and ordering for every product", () => Toggle(_products, () => _products.Open())));
+        row.AddChild(MakeButton("Staff", "Your team, their shifts and pay, and today's applicants", () => Toggle(_staff, () => _staff.Open())));
 
-        row.AddChild(MakeButton("Market", "Suppliers, deliveries, events in the trade and your competitors", () =>
-        {
-            if (_market.Visible) _market.Visible = false;
-            else _market.Open();
-        }));
-        row.AddChild(MakeButton("Finance", "Profit and loss, the balance sheet, the daily bills and bank loans", () =>
-        {
-            if (_finance.Visible) _finance.Visible = false;
-            else _finance.Open();
-        }));
-        row.AddChild(MakeButton("Manage", "Alerts and repairs, opening hours, offers and sales, marketing, the loyalty card, research and home delivery", () =>
-        {
-            if (_manage.Visible) _manage.Visible = false;
-            else _manage.Open();
-        }));
+        row.AddChild(MakeButton("Market", "Suppliers, deliveries, events in the trade and your competitors", () => Toggle(_market, () => _market.Open())));
+        row.AddChild(MakeButton("Finance", "Profit and loss, the balance sheet, the daily bills and bank loans", () => Toggle(_finance, () => _finance.Open())));
+        row.AddChild(MakeButton("Manage", "Alerts and repairs, opening hours, offers and sales, marketing, the loyalty card, research and home delivery", () => Toggle(_manage, () => _manage.Open())));
     }
 
     public void RefreshViewButtons()
@@ -425,6 +512,7 @@ public partial class UIRoot : CanvasLayer
     public override void _Process(double delta)
     {
         if (_sim is null) return;
+        if (_title.Visible) return;
         if (_toast.Visible)
         {
             _toastLeft -= delta;
@@ -439,9 +527,10 @@ public partial class UIRoot : CanvasLayer
             System.Collections.Generic.List<string> alerts = _sim.Alerts();
             _alerts.Text = alerts.Count == 0 ? "No alerts" : alerts.Count == 1 ? "1 alert" : $"{alerts.Count} alerts";
             _alerts.TooltipText = alerts.Count == 0 ? "Nothing needs your attention" : string.Join("\n", alerts);
-            _alerts.AddThemeColorOverride("font_color", alerts.Count == 0 ? new Color(1, 1, 1, 0.7f) : new Color("#ffd866"));
+            _alerts.AddThemeColorOverride("font_color", alerts.Count == 0 ? new Color(1, 1, 1, 0.7f) : GameTheme.Gold);
         }
 
+        _guide.Covered = _fixture.Visible || _customerCard.Visible || !_topBar.Visible;
         _fixture.ShowFor(_main.Build.Tool is Build.SelectTool { Selection.Count: 1 } select ? select.Selection[0] : 0);
         if (!_statsDirty) return;
         _statsDirty = false;
@@ -473,7 +562,7 @@ public partial class UIRoot : CanvasLayer
         {
             _shownInDebt = inDebt;
             _hudColoured = true;
-            _money.AddThemeColorOverride("font_color", inDebt ? new Color("#ff7b6b") : new Color("#c8f0c8"));
+            _money.AddThemeColorOverride("font_color", inDebt ? GameTheme.Bad : new Color("#c8f0c8"));
         }
         _trade.Text = _sim.Customers.Status == Core.Customers.TradingStatus.Open
             ? $"Open   {_sim.Customers.Customers.Count} in store   Reputation {_sim.Customers.Reputation:0}   Staff {_sim.Staff.OnDuty}"
@@ -501,7 +590,7 @@ public partial class UIRoot : CanvasLayer
 
     private void BuildHintBar()
     {
-        var bar = new PanelContainer { Name = "HintBar" };
+        var bar = _hintBar = new PanelContainer { Name = "HintBar" };
         bar.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.BottomWide);
         bar.GrowVertical = Control.GrowDirection.Begin;
         _root.AddChild(bar);
@@ -513,7 +602,7 @@ public partial class UIRoot : CanvasLayer
         margin.AddChild(row);
 
         _toolTitle = new Label();
-        _toolTitle.AddThemeColorOverride("font_color", new Color("#ffd866"));
+        _toolTitle.AddThemeColorOverride("font_color", GameTheme.Gold);
         row.AddChild(_toolTitle);
         _toolHint = new Label { Modulate = new Color(1, 1, 1, 0.8f) };
         row.AddChild(_toolHint);
@@ -545,7 +634,7 @@ public partial class UIRoot : CanvasLayer
     private void OnMessage(string text, bool isError)
     {
         _message.Text = text;
-        _message.AddThemeColorOverride("font_color", isError ? new Color("#ff7b6b") : new Color("#c8f0c8"));
+        _message.AddThemeColorOverride("font_color", isError ? GameTheme.Bad : new Color("#c8f0c8"));
     }
 
     // ---- dialogs ----
@@ -591,19 +680,18 @@ public partial class UIRoot : CanvasLayer
 
     public void ShowStatus(string text, bool isError = false) => OnMessage(text, isError);
 
-    private void UpdateInputEnabled() =>
-        _main.Build.InputEnabled = !_saveLoad.Visible && !_newGame.Visible && !_confirm.Visible && !_notice.Visible && !_prompt.Visible && !_bankrupt.Visible;
+    private void UpdateInputEnabled()
+    {
+        bool free = !_title.Visible && !_pause.Visible && !_settings.Visible && !_help.Visible &&
+                    !_saveLoad.Visible && !_newGame.Visible && !_confirm.Visible && !_notice.Visible && !_prompt.Visible && !_bankrupt.Visible;
+        _main.Build.InputEnabled = free;
+        _main.CameraRig.Locked = !free;
+    }
 
     // ---- helpers ----
 
-    /// <summary>An opaque background for windows that sit over the world.</summary>
-    public static StyleBoxFlat SolidPanel() => new()
-    {
-        BgColor = new Color("#262b33"),
-        BorderColor = new Color("#4a525e"),
-        BorderWidthLeft = 1, BorderWidthRight = 1, BorderWidthTop = 1, BorderWidthBottom = 1,
-        CornerRadiusTopLeft = 4, CornerRadiusTopRight = 4, CornerRadiusBottomLeft = 4, CornerRadiusBottomRight = 4,
-    };
+    /// <summary>The background of windows that sit over the world.</summary>
+    public static StyleBoxFlat SolidPanel() => GameTheme.Card();
 
     public static MarginContainer Margin(int horizontal, int vertical)
     {
@@ -613,6 +701,18 @@ public partial class UIRoot : CanvasLayer
         margin.AddThemeConstantOverride("margin_top", vertical);
         margin.AddThemeConstantOverride("margin_bottom", vertical);
         return margin;
+    }
+
+    /// <summary>A small picture of a product's pack, or a swatch of its colour when it has no design.</summary>
+    public static Control PackPicture(Assets.AssetRegistry assets, int product, float size)
+    {
+        if (assets.Packaging.PictureOf(product) is { } picture)
+            return new TextureRect
+            {
+                Texture = picture, CustomMinimumSize = new Vector2(size, size), ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+                StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered, MouseFilter = Control.MouseFilterEnum.Ignore,
+            };
+        return new ColorRect { Color = assets.ProductColor(product), CustomMinimumSize = new Vector2(size * 0.4f, size * 0.7f), MouseFilter = Control.MouseFilterEnum.Ignore };
     }
 
     public static Button MakeButton(string text, string tooltip, System.Action onPressed)

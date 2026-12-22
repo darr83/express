@@ -24,8 +24,14 @@ public partial class GameRoot : Node
     /// <summary>Name of the store, shown in the interface and stored in saves.</summary>
     public string StoreName { get; set; } = "My Supermarket";
 
-    /// <summary>True when the building has changed since it was last saved, loaded or created.</summary>
-    public bool HasUnsavedChanges { get; private set; }
+    /// <summary>True when the building has changed or time has passed since it was last saved, loaded or created.</summary>
+    public bool HasUnsavedChanges => !IsBackdrop && (_changed || Math.Abs(Sim.Clock.TotalMinutes - _savedAtMinute) > 1);
+
+    /// <summary>True while the simulation is only the scenery behind the title screen.</summary>
+    public bool IsBackdrop { get; private set; }
+
+    private bool _changed;
+    private double _savedAtMinute;
 
     /// <summary>Raised after a new game is started or a save is loaded.</summary>
     public event Action? SimulationReplaced;
@@ -38,13 +44,46 @@ public partial class GameRoot : Node
         Adopt(new Simulation(Assets.Core, new GameSettings()));
     }
 
-    public void NewGame(GameSettings settings, string? name = null)
+    /// <summary>Starts a new store on an empty plot, or with a ready-built shop to take over.</summary>
+    public void NewGame(GameSettings settings, string? name = null, bool readyBuilt = false)
     {
+        IsBackdrop = false;
         StoreName = string.IsNullOrWhiteSpace(name) ? "My Supermarket" : name.Trim();
         // Every new game plays out differently unless a seed was asked for.
         if (settings.Seed == new GameSettings().Seed) settings = settings with { Seed = (int)(Time.GetTicksUsec() & 0x7fffffff) };
-        Adopt(new Simulation(Assets.Core, settings));
+        var sim = new Simulation(Assets.Core, settings);
+        if (readyBuilt)
+            foreach (string problem in StarterStore.Build(sim)) GD.PushWarning($"Ready-built store: {problem}");
+        Adopt(sim);
         SimulationReplaced?.Invoke();
+    }
+
+    /// <summary>Puts a busy shop behind the title screen.</summary>
+    public void ShowBackdrop()
+    {
+        var sim = new Simulation(Assets.Core, new GameSettings { UnlimitedMoney = true, Breakdowns = false });
+        foreach (string problem in StarterStore.Build(sim)) GD.PushWarning($"Title screen store: {problem}");
+        sim.AdvanceMinutes(4.5 * 60);
+        sim.Clock.SetSpeed(1);
+        IsBackdrop = true;
+        Adopt(sim);
+        SimulationReplaced?.Invoke();
+    }
+
+    /// <summary>Saves to the autosave slot. The player's own saves, and whether they are up to date, are unaffected.</summary>
+    public string? Autosave()
+    {
+        if (IsBackdrop) return null;
+        try
+        {
+            SaveSlotService.Write(SaveSlotService.AutosaveSlot, SaveSystem.Save(Sim, StoreName, DateTime.UtcNow));
+            return null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            GD.PushError($"Autosave failed: {e}");
+            return $"The store could not be saved: {e.Message}";
+        }
     }
 
     /// <summary>Saves the current game to a slot. Returns an error message, or null on success.</summary>
@@ -54,7 +93,7 @@ public partial class GameRoot : Node
         {
             StoreName = string.IsNullOrWhiteSpace(name) ? StoreName : name.Trim();
             SaveSlotService.Write(slot, SaveSystem.Save(Sim, StoreName, DateTime.UtcNow));
-            HasUnsavedChanges = false;
+            MarkSaved();
             return null;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -70,6 +109,7 @@ public partial class GameRoot : Node
         try
         {
             LoadResult result = SaveSystem.Load(SaveSlotService.Read(slot), Assets.Core);
+            IsBackdrop = false;
             StoreName = string.IsNullOrWhiteSpace(result.Meta.Name) ? "My Supermarket" : result.Meta.Name;
             Adopt(result.Simulation);
             SimulationReplaced?.Invoke();
@@ -97,7 +137,7 @@ public partial class GameRoot : Node
             return $"The land costs {Core.Economy.Finance.Format(cost)} and there is not the money.";
 
         Adopt(Sim.WithExpandedPlot(addLowX, addHighX, addLowZ, addHighZ));
-        HasUnsavedChanges = true;
+        _changed = true;
         SimulationReplaced?.Invoke();
         return null;
     }
@@ -105,10 +145,17 @@ public partial class GameRoot : Node
     private void Adopt(Simulation sim)
     {
         Sim = sim;
-        HasUnsavedChanges = false;
-        sim.Construction.HistoryChanged += () => HasUnsavedChanges = true;
-        sim.Stock.FixtureChanged += _ => HasUnsavedChanges = true;
-        sim.Stock.WarehouseChanged += () => HasUnsavedChanges = true;
-        sim.Stock.PriceChanged += _ => HasUnsavedChanges = true;
+        MarkSaved();
+        sim.Construction.HistoryChanged += () => _changed = true;
+        sim.Stock.FixtureChanged += _ => _changed = true;
+        sim.Stock.WarehouseChanged += () => _changed = true;
+        sim.Stock.PriceChanged += _ => _changed = true;
+        sim.Staff.TeamChanged += () => _changed = true;
+    }
+
+    private void MarkSaved()
+    {
+        _changed = false;
+        _savedAtMinute = Sim.Clock.TotalMinutes;
     }
 }

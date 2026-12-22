@@ -36,7 +36,8 @@ public partial class SaveLoadDialog : Control
         centre.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         AddChild(centre);
 
-        var panel = new PanelContainer { CustomMinimumSize = new Vector2(640, 0) };
+        var panel = new PanelContainer { CustomMinimumSize = new Vector2(760, 0) };
+        panel.AddThemeStyleboxOverride("panel", UIRoot.SolidPanel());
         centre.AddChild(panel);
         var margin = UIRoot.Margin(18, 14);
         panel.AddChild(margin);
@@ -90,7 +91,7 @@ public partial class SaveLoadDialog : Control
     private void Refresh()
     {
         foreach (Node child in _slots.GetChildren()) child.QueueFree();
-        IReadOnlyList<SaveSlotInfo> slots = SaveSlotService.ListSlots();
+        IReadOnlyList<SaveSlotInfo> slots = SaveSlotService.ListSlots(withAutosave: _mode == Mode.Load);
         foreach (SaveSlotInfo info in slots) _slots.AddChild(MakeRow(info));
     }
 
@@ -99,13 +100,13 @@ public partial class SaveLoadDialog : Control
         var row = new HBoxContainer();
         row.AddThemeConstantOverride("separation", 8);
 
-        string text;
-        if (!info.Exists) text = $"Slot {info.Slot}    Empty";
-        else if (info.Meta is null) text = $"Slot {info.Slot}    Unreadable: {info.Error}";
+        string text, slot = info.Slot == SaveSlotService.AutosaveSlot ? "Autosave" : $"Slot {info.Slot}";
+        if (!info.Exists) text = $"{slot}    Empty";
+        else if (info.Meta is null) text = $"{slot}    Unreadable: {info.Error}";
         else
         {
             string when = info.Meta.SavedAtUtc.ToLocalTime().ToString("d MMM yyyy, HH:mm");
-            text = $"Slot {info.Slot}    {info.Meta.Name}    {info.Meta.FloorTiles} m² floor, {info.Meta.Objects} items    {when}";
+            text = $"{slot}    {info.Meta.Name}    {info.Meta.FloorTiles} m² floor, {info.Meta.Objects} items    {when}";
         }
 
         var main = new Button
@@ -123,7 +124,7 @@ public partial class SaveLoadDialog : Control
         row.AddChild(main);
 
         var delete = UIRoot.MakeButton("Delete", "Delete this save", () =>
-            _ui.Confirm($"Delete the save in slot {info.Slot}? This cannot be undone.", () =>
+            _ui.Confirm($"Delete {(info.Slot == SaveSlotService.AutosaveSlot ? "the autosave" : $"the save in slot {info.Slot}")}? This cannot be undone.", () =>
             {
                 SaveSlotService.Delete(info.Slot);
                 Refresh();
@@ -170,7 +171,7 @@ public partial class SaveLoadDialog : Control
         }
 
         Close();
-        _ui.ShowStatus($"Loaded slot {slot}");
+        _ui.ShowStatus(slot == SaveSlotService.AutosaveSlot ? "Loaded the autosave" : $"Loaded slot {slot}");
         if (warnings.Count > 0)
             _ui.Notify("The store was loaded, but some things could not be restored:\n\n" + string.Join("\n", warnings));
     }

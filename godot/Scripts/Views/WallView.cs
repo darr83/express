@@ -39,6 +39,9 @@ public partial class WallView : Node3D
     private AssetRegistry _assets = null!;
     private IsometricCameraRig _camera = null!;
     private BuildingModel? _building;
+    private Shader _wallShader = null!;
+    private Simulation? _sim;
+    private readonly List<SlidingDoor> _slidingDoors = new();
     private bool _dirty;
     private WallViewMode _mode = WallViewMode.Cutaway;
 
@@ -54,6 +57,7 @@ public partial class WallView : Node3D
 
     public override void _Ready()
     {
+        _wallShader = GD.Load<Shader>("res://Assets/Shaders/wall_surface.gdshader");
         _multiMesh = new MultiMesh
         {
             TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
@@ -64,7 +68,7 @@ public partial class WallView : Node3D
         {
             Name = "WallSegments",
             Multimesh = _multiMesh,
-            MaterialOverride = new ShaderMaterial { Shader = GD.Load<Shader>("res://Assets/Shaders/wall_surface.gdshader") },
+            MaterialOverride = new ShaderMaterial { Shader = _wallShader },
         };
         AddChild(_instance);
         _openingsRoot = new Node3D { Name = "Openings" };
@@ -76,6 +80,7 @@ public partial class WallView : Node3D
         Unsubscribe();
         _assets = assets;
         _multiMesh.Mesh = assets.WallMesh;
+        _sim = sim;
         _building = sim.Building;
         _building.WallsChanged += MarkDirty;
         _building.FloorChanged += OnFloorChanged;
@@ -104,9 +109,41 @@ public partial class WallView : Node3D
 
     public override void _Process(double delta)
     {
+        SlideDoors((float)delta);
         if (!_dirty || _building is null) return;
         _dirty = false;
         Rebuild(_building);
+    }
+
+    /// <summary>Automatic doors open for anybody within a couple of metres and close behind them.</summary>
+    private void SlideDoors(float delta)
+    {
+        if (_sim is null) return;
+        const float reach = 2.2f, travel = 0.86f;
+        foreach (SlidingDoor door in _slidingDoors)
+        {
+            bool near = false;
+            foreach (Core.Customers.Customer c in _sim.Customers.Customers)
+                if (near = Mathf.Abs(c.X - door.At.X) < reach && Mathf.Abs(c.Z - door.At.Z) < reach) break;
+            if (!near)
+                foreach (Core.Staff.Employee e in _sim.Staff.Employees)
+                    if (near = StaffView.IsOnPremises(e) && Mathf.Abs(e.X - door.At.X) < reach && Mathf.Abs(e.Z - door.At.Z) < reach) break;
+            float open = Mathf.MoveToward(door.Open, near ? 1f : 0f, delta * 2.4f);
+            if (open == door.Open) continue;
+            door.Open = open;
+            float slide = Mathf.SmoothStep(0f, 1f, open) * travel;
+            door.Left.Position = new Vector3(-slide, 0, 0);
+            door.Right.Position = new Vector3(slide, 0, 0);
+        }
+    }
+
+    private sealed class SlidingDoor
+    {
+        public SlidingDoor(Node3D left, Node3D right, Vector3 at) => (Left, Right, At) = (left, right, at);
+
+        public readonly Node3D Left, Right;
+        public readonly Vector3 At;
+        public float Open;
     }
 
     /// <summary>True if the wall on this edge should be drawn lowered.</summary>
@@ -158,6 +195,7 @@ public partial class WallView : Node3D
 
         // Doors and windows. There are few of them, so they are simply rebuilt.
         foreach (Node child in _openingsRoot.GetChildren()) child.QueueFree();
+        _slidingDoors.Clear();
         foreach (PlacedOpening o in b.Openings.Values)
         {
             OpeningDefinition def = _assets.Opening(o.DefIndex);
@@ -168,9 +206,17 @@ public partial class WallView : Node3D
             // The pieces of wall above (and, for a window, below) the opening follow the wall: same finish,
             // and they drop with it when the wall is lowered.
             bool lowered = IsLowered(b, o.Start);
-            StandardMaterial3D? finish = b.TryGetWall(o.Start, out WallSegment wall)
-                ? new StandardMaterial3D { AlbedoColor = _assets.WallColor(CameraSeesPositiveFace(o.Start) ? wall.PositiveFace : wall.NegativeFace), Roughness = 0.9f }
-                : null;
+            ShaderMaterial? finish = null;
+            if (b.TryGetWall(o.Start, out WallSegment wall))
+            {
+                int face = CameraSeesPositiveFace(o.Start) ? wall.PositiveFace : wall.NegativeFace;
+                finish = new ShaderMaterial { Shader = _wallShader };
+                finish.SetShaderParameter("fixed_pattern", (int)_assets.WallPattern(face));
+                finish.SetShaderParameter("fixed_colour", _assets.WallColor(face));
+            }
+
+            if (node.FindChild("LeafLeft", true, false) is Node3D left && node.FindChild("LeafRight", true, false) is Node3D right)
+                _slidingDoors.Add(new SlidingDoor(left, right, node.Transform.Origin));
             if (node.FindChild("Lintel", true, false) is MeshInstance3D lintel)
             {
                 lintel.Visible = !lowered;

@@ -357,7 +357,7 @@ public sealed class CustomerSystem
     }
 
     /// <summary>Most customers the store holds at once: one for every 2.5 m² of indoor floor.</summary>
-    public int Capacity => (int)(_indoorTiles / 2.5);
+    public int Capacity => (int)(_indoorTiles / 4.5);
 
     internal void StartDay() => Today.Reset();
 
@@ -674,26 +674,28 @@ public sealed class CustomerSystem
         c.ItemsMissed++;
         Today.LostSales[(int)reason]++;
         string what = _catalog.Subgroups[subgroup].Name.ToLowerInvariant();
+        // One thing missing from a trolley-load matters less than one missing from a list of three.
+        double share = Math.Min(1.0, 5.0 / Math.Max(1, c.ListLength));
         switch (reason)
         {
             case LostSaleReason.OutOfStock:
-                c.Satisfaction -= 8;
+                c.Satisfaction -= 8 * share;
                 Think(c, $"The {what} had sold out.");
                 break;
             case LostSaleReason.NotStocked:
-                c.Satisfaction -= 4;
+                c.Satisfaction -= 4 * share;
                 Think(c, $"They don't sell {what} here.");
                 break;
             case LostSaleReason.TooExpensive:
-                c.Satisfaction -= 6;
+                c.Satisfaction -= 6 * share;
                 Think(c, $"The {what} was too expensive.");
                 break;
             case LostSaleReason.CounterClosed:
-                c.Satisfaction -= 7;
+                c.Satisfaction -= 7 * share;
                 Think(c, $"There was nobody serving at the counter for {what}.");
                 break;
             default:
-                c.Satisfaction -= 6;
+                c.Satisfaction -= 6 * share;
                 Think(c, $"I couldn't get to the {what}.");
                 break;
         }

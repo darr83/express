@@ -742,7 +742,7 @@ public partial class SmokeTest : Node
 
             int productsBefore = 0, productsAfter = 0;
             foreach (int _ in sim.Stock.ProductsOn(planned)) productsBefore++;
-            await ClickButton("✕");
+            await ClickButton("×");
             await Frames(2);
             foreach (int _ in sim.Stock.ProductsOn(planned)) productsAfter++;
             Check(productsAfter == productsBefore - 1, "the remove button took a product off a shelf");

@@ -12,7 +12,7 @@ namespace SupermarketTycoon.Views;
 
 /// <summary>
 /// Draws the stock on every shelf as packs of the right size, shape and colour (bottles, cans, jars,
-/// tubs, bags, trays, boxes), so what you see is exactly what the simulation holds. Each fixture gets
+/// tubs, bags, trays, boxes) with the product's own printed label, so what you see is exactly what the simulation holds. Each fixture gets
 /// one MultiMesh per pack shape it holds, attached to the fixture's own model so it moves, hides and
 /// disappears with it.
 /// </summary>
@@ -21,8 +21,8 @@ public partial class ProductView : Node
     private const string NodeName = "Products";
 
     private readonly HashSet<int> _dirty = new();
-    private readonly List<(Transform3D Transform, Color Color, float Stack)>[] _scratch = new List<(Transform3D, Color, float)>[AssetRegistry.PackShapes.Length];
-    private readonly Mesh[] _meshes = new Mesh[AssetRegistry.PackShapes.Length];
+    private readonly List<(Transform3D Transform, Color Shade, Color Data)>[] _scratch = new List<(Transform3D, Color, Color)>[PackagingLibrary.Shapes.Length];
+    private readonly Mesh[] _meshes = new Mesh[PackagingLibrary.Shapes.Length];
     private ShaderMaterial _material = null!;
     private Simulation? _sim;
     private AssetRegistry _assets = null!;
@@ -33,8 +33,8 @@ public partial class ProductView : Node
         _material = new ShaderMaterial { Shader = GD.Load<Shader>("res://Assets/Shaders/product.gdshader") };
         for (int i = 0; i < _meshes.Length; i++)
         {
-            _meshes[i] = ModelMesh.Load($"res://Assets/Models/Products/product_{AssetRegistry.PackShapes[i]}.glb");
-            _scratch[i] = new List<(Transform3D, Color, float)>();
+            _meshes[i] = ModelMesh.Load($"res://Assets/Models/Products/product_{PackagingLibrary.Shapes[i]}.glb");
+            _scratch[i] = new List<(Transform3D, Color, Color)>();
         }
     }
 
@@ -44,6 +44,7 @@ public partial class ProductView : Node
         _sim = sim;
         _assets = assets;
         _objects = objects;
+        assets.Packaging.Apply(_material);
         sim.Stock.FixtureChanged += MarkDirty;
         sim.Building.ObjectAdded += OnObjectAdded;
         _dirty.Clear();
@@ -70,7 +71,7 @@ public partial class ProductView : Node
         _dirty.Clear();
     }
 
-    private static string NodeNameOf(int shape) => shape == 0 ? NodeName : $"{NodeName}_{AssetRegistry.PackShapes[shape]}";
+    private static string NodeNameOf(int shape) => shape == 0 ? NodeName : $"{NodeName}_{PackagingLibrary.Shapes[shape]}";
 
     /// <summary>How many packs are drawn on a fixture right now (for tests).</summary>
     public int DrawnBoxes(int objectId)
@@ -131,8 +132,8 @@ public partial class ProductView : Node
             for (int i = 0; i < packs.Count; i++)
             {
                 mm.SetInstanceTransform(i, packs[i].Transform);
-                mm.SetInstanceColor(i, packs[i].Color);
-                mm.SetInstanceCustomData(i, new Color(packs[i].Stack, 0, 0, 0));
+                mm.SetInstanceColor(i, packs[i].Shade);
+                mm.SetInstanceCustomData(i, packs[i].Data);
             }
 
             mm.VisibleInstanceCount = packs.Count;
@@ -157,8 +158,8 @@ public partial class ProductView : Node
                 int perColumn = facing.Capacity / Math.Max(1, facing.Facings);
                 int rows = Math.Max(1, (int)(level.DepthM * 1000f / p.DepthMm));
                 int stack = Math.Max(1, perColumn / rows);
-                Color color = _assets.ProductColor(facing.Product).SrgbToLinear();
-                int shape = _assets.ProductShape(facing.Product);
+                int shape = _assets.Packaging.ShapeOf(facing.Product);
+                bool square = PackagingLibrary.IsBlock(shape);
                 int units = facing.Stock.Total;
 
                 for (int column = 0; column < facing.Facings && units > 0; column++)
@@ -173,23 +174,24 @@ public partial class ProductView : Node
                         int n = Math.Min(stack, here);
                         here -= n;
                         float z = front - (row + 0.5f) * d;
-                        // Alternate rows are a shade darker so separate packs can be told apart.
-                        Color shade = (row + column) % 2 == 0 ? color : color.Darkened(0.08f);
-                        // The front of a pack faces the shopper on either side of a double gondola.
+                        // Alternate packs are a touch darker so neighbours can be told apart.
+                        float tone = (row + column) % 2 == 0 ? 1f : 0.93f;
+                        var shade = new Color(tone, tone, tone);
+                        // Packs on the back of a double gondola are turned round, so they face their own shopper.
                         Vector3 facingScale = new(side, 1f, side);
-                        // Only the two rows a shopper can see get their true shape; the packs behind are plain blocks.
-                        if (shape == 0 || row >= 2)
+                        // Boxes stack flush, so one tall box printed once per unit stands for the whole stack. Only the
+                        // two rows a shopper can see get their true shape; the packs behind are plain blocks too.
+                        if (square || row >= 2)
                         {
-                            // Boxes stack flush, so one tall box with a label for each unit stands for the stack.
-                            var basis = Basis.FromScale(new Vector3(w * 0.94f, n * h - 0.004f, d * 0.94f) * facingScale);
-                            _scratch[0].Add((new Transform3D(basis, new Vector3(side * x, level.HeightM + n * h * 0.5f, side * z)), shade, n));
+                            var basis = Basis.FromScale(new Vector3(w * 0.96f, n * h - 0.004f, d * 0.95f) * facingScale);
+                            _scratch[0].Add((new Transform3D(basis, new Vector3(side * x, level.HeightM + n * h * 0.5f, side * z)), shade, new Color(n, facing.Product, 0, 0)));
                             continue;
                         }
 
                         for (int unit = 0; unit < n; unit++)
                         {
-                            var basis = Basis.FromScale(new Vector3(w * 0.94f, h - 0.004f, d * 0.94f));
-                            _scratch[shape].Add((new Transform3D(basis, new Vector3(side * x, level.HeightM + (unit + 0.5f) * h, side * z)), shade, 1f));
+                            var basis = Basis.FromScale(new Vector3(w * 0.96f, h - 0.003f, d * 0.95f) * facingScale);
+                            _scratch[shape].Add((new Transform3D(basis, new Vector3(side * x, level.HeightM + (unit + 0.5f) * h, side * z)), shade, new Color(1, facing.Product, 0, 0)));
                         }
                     }
                 }

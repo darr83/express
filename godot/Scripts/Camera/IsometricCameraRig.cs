@@ -30,6 +30,9 @@ public partial class IsometricCameraRig : Node3D
 
     public Camera3D Camera { get; private set; } = null!;
 
+    /// <summary>True while a menu is open, so the keyboard and mouse leave the view alone.</summary>
+    public bool Locked { get; set; }
+
     /// <summary>Which of the four view directions is active (0 to 3).</summary>
     public int YawStep => _yawStep;
 
@@ -113,7 +116,7 @@ public partial class IsometricCameraRig : Node3D
         float dt = (float)delta;
 
         // Keyboard panning, unless the player is typing in a text box.
-        if (GetViewport().GuiGetFocusOwner() is not (LineEdit or TextEdit) && !Input.IsKeyPressed(Key.Ctrl))
+        if (!Locked && GetViewport().GuiGetFocusOwner() is not (LineEdit or TextEdit) && !Input.IsKeyPressed(Key.Ctrl))
         {
             Vector2 input = Input.GetVector(InputSetup.PanLeft, InputSetup.PanRight, InputSetup.PanDown, InputSetup.PanUp);
             if (input != Vector2.Zero) PanScreen(input * _sizeTarget * 0.9f * dt);
@@ -130,6 +133,12 @@ public partial class IsometricCameraRig : Node3D
 
     public override void _UnhandledInput(InputEvent @event)
     {
+        if (Locked)
+        {
+            _dragging = false;
+            return;
+        }
+
         switch (@event)
         {
             case InputEventMouseButton { ButtonIndex: MouseButton.WheelUp, Pressed: true }:

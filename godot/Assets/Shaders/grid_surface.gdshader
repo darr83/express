@@ -128,12 +128,12 @@ void fragment() {
 		surface *= 0.92 + 0.14 * fbm(p * 0.5);
 		rough = 0.95;
 	} else if (pattern == 6) {
-		// Grass: mown stripes, patches of lighter and darker growth, and a fine blade texture.
-		float stripe = step(0.5, fract(p.y / 4.0)) * 2.0 - 1.0;
-		surface *= 1.0 + stripe * 0.035 * coarse;
-		surface *= 0.82 + 0.36 * fbm(p * 0.25);
-		surface *= 1.0 + (hash(floor(p * 40.0)) - 0.5) * 0.22 * fine;
-		surface = mix(surface, surface * vec3(1.12, 1.06, 0.7), smoothstep(0.62, 0.8, fbm(p * 0.09 + 7.0)) * 0.5);
+		// Grass: patches of lighter and darker growth, the faintest mowing lines and a fine blade texture.
+		float stripe = smoothstep(0.42, 0.58, abs(fract(p.y / 5.0) - 0.5) * 2.0) * 2.0 - 1.0;
+		surface *= 1.0 + stripe * 0.012 * coarse;
+		surface *= 0.86 + 0.28 * fbm(p * 0.35);
+		surface *= 1.0 + (hash(floor(p * 40.0)) - 0.5) * 0.18 * fine;
+		surface = mix(surface, surface * vec3(1.16, 1.06, 0.72), smoothstep(0.55, 0.8, fbm(p * 0.13 + 7.0)) * 0.6);
 		rough = 1.0;
 		spec = 0.1;
 	}

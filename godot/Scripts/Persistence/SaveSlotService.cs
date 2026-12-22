@@ -13,16 +13,20 @@ public sealed record SaveSlotInfo(int Slot, bool Exists, SaveMeta? Meta, string?
 public static class SaveSlotService
 {
     public const int SlotCount = 8;
+
+    /// <summary>The slot the game saves to by itself.</summary>
+    public const int AutosaveSlot = 0;
+
     private const string Extension = ".stsave";
 
     private static string Directory => ProjectSettings.GlobalizePath("user://saves");
 
     public static string PathOf(int slot) => Path.Combine(Directory, $"slot_{slot:00}{Extension}");
 
-    public static IReadOnlyList<SaveSlotInfo> ListSlots()
+    public static IReadOnlyList<SaveSlotInfo> ListSlots(bool withAutosave = false)
     {
-        var list = new List<SaveSlotInfo>(SlotCount);
-        for (int slot = 1; slot <= SlotCount; slot++)
+        var list = new List<SaveSlotInfo>(SlotCount + 1);
+        for (int slot = withAutosave ? AutosaveSlot : 1; slot <= SlotCount; slot++)
         {
             string path = PathOf(slot);
             if (!File.Exists(path))
